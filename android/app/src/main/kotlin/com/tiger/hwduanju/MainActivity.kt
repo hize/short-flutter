@@ -1,0 +1,55 @@
+package com.tiger.hwduanju
+
+import com.secmtp.sdk.core.api.ATCustomContentInfo
+import com.secmtp.sdk.core.api.ATSDKGlobalSetting
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+class MainActivity : FlutterActivity() {
+    private var lifecycleChannel: MethodChannel? = null
+    private var adMixChannel: MethodChannel? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        lifecycleChannel = MethodChannel(messenger, "shortflick/lifecycle")
+        adMixChannel = MethodChannel(messenger, "com.tiger.hwduanju/topon_mix").apply {
+            setMethodCallHandler { call, result ->
+                if (call.method != "pickWinner") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val placements = (call.arguments as? Map<*, *>)?.get("placements") as? List<*>
+                val candidates = placements.orEmpty().filterIsInstance<String>()
+                    .filter(String::isNotBlank).distinct()
+                if (candidates.isEmpty()) {
+                    result.success(null)
+                    return@setMethodCallHandler
+                }
+                try {
+                    val infos = candidates.map { ATCustomContentInfo(it, null) }
+                    val winner = ATSDKGlobalSetting.customContentReviewResult(infos)
+                        ?.getCustomContentString()
+                    result.success(winner?.takeIf { it in candidates })
+                } catch (_: RuntimeException) {
+                    result.success(null)
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        if (isFinishing && !isChangingConfigurations) {
+            lifecycleChannel?.invokeMethod("terminate", null)
+        }
+        super.onDestroy()
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        adMixChannel?.setMethodCallHandler(null)
+        adMixChannel = null
+        lifecycleChannel = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+}

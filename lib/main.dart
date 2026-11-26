@@ -1,0 +1,821 @@
+import 'dart:async';
+import 'dart:io' show Platform;
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+// Keep using the SDK export for compatibility with Flutter 3.35–3.50.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'catalog.dart';
+import 'design.dart';
+import 'discover.dart';
+import 'library.dart';
+import 'ndp.dart';
+import 'player.dart';
+import 'profile.dart';
+import 'reporting.dart';
+import 'rewarded_ads.dart';
+import 'story.dart';
+
+typedef EpisodeUrlLoader = Future<Uri> Function(Story story, int episode);
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  final preferences = await SharedPreferences.getInstance();
+  final ndp = NdpClient(preferences);
+  final catalog = CatalogClient(ndp);
+  final reporting =
+      kDebugMode && Platform.environment['SHORTFLICK_DISABLE_REPORTS'] == '1'
+      ? null
+      : AppReporting(preferences, ndp.report);
+  final ads = TopOnRewardedAds(onEvent: reporting?.adEvent);
+  runApp(
+    Storyframe(
+      library: Library(preferences),
+      loadHome: (offset) => catalog.home(offset: offset),
+      loadFeed: (offset) => catalog.feed(offset: offset),
+      showRewardedAd: ads.show,
+      loadPlaybackUrl: catalog.episodeUrl,
+      reporting: reporting,
+    ),
+  );
+}
+
+class Storyframe extends StatefulWidget {
+  const Storyframe({
+    super.key,
+    required this.library,
+    required this.loadHome,
+    required this.loadFeed,
+    required this.showRewardedAd,
+    this.loadPlaybackUrl,
+    this.reporting,
+  });
+
+  final Library library;
+  final Future<CatalogPage> Function(int offset) loadHome;
+  final Future<CatalogPage> Function(int offset) loadFeed;
+  final ShowRewardedAd showRewardedAd;
+  final EpisodeUrlLoader? loadPlaybackUrl;
+  final AppReporting? reporting;
+
+  @override
+  State<Storyframe> createState() => _StoryframeState();
+}
+
+class _StoryframeState extends State<Storyframe> {
+  static const _nativeLifecycle = MethodChannel('shortflick/lifecycle');
+  _ReportingNavigation? _reportingNavigation;
+  AppLifecycleListener? _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    final reporting = widget.reporting;
+    if (reporting == null) return;
+    reporting.start();
+    _reportingNavigation = _ReportingNavigation(reporting);
+    _lifecycle = AppLifecycleListener(
+      onStateChange: reporting.lifecycleChanged,
+    );
+    _nativeLifecycle.setMethodCallHandler((call) async {
+      if (call.method == 'terminate') {
+        reporting.lifecycleChanged(AppLifecycleState.detached);
+        await reporting.settle();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _lifecycle?.dispose();
+    if (widget.reporting != null) {
+      _nativeLifecycle.setMethodCallHandler(null);
+      widget.reporting?.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: widget.library,
+    builder: (context, _) => MaterialApp(
+      title: 'ShortFlick',
+      debugShowCheckedModeBanner: false,
+      theme: _theme(Brightness.light),
+      darkTheme: _theme(Brightness.dark),
+      themeMode: widget.library.dark ? ThemeMode.dark : ThemeMode.light,
+      themeAnimationDuration: Duration.zero,
+      navigatorObservers: [?_reportingNavigation],
+      home: _Shell(
+        library: widget.library,
+        loadHome: widget.loadHome,
+        loadFeed: widget.loadFeed,
+        showRewardedAd: widget.showRewardedAd,
+        loadPlaybackUrl: widget.loadPlaybackUrl,
+        reportingNavigation: _reportingNavigation,
+      ),
+      builder: (context, child) {
+        final message = widget.library.message;
+        final safeInsets = MediaQuery.viewPaddingOf(context);
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            child!,
+            if (message != null)
+              Positioned(
+                left: 16 + safeInsets.left,
+                right: 16 + safeInsets.right,
+                bottom: math.max(
+                  85,
+                  MediaQuery.viewInsetsOf(context).bottom + 16,
+                ),
+                child: IgnorePointer(
+                  child: Center(
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Material(
+                        color: night,
+                        borderRadius: BorderRadius.circular(24),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          child: Text(
+                            message,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    ),
+  );
+
+  ThemeData _theme(Brightness brightness) {
+    final dark = brightness == Brightness.dark;
+    final line = dark ? const Color(0xff354456) : const Color(0xffdce1de);
+    final surface = dark ? const Color(0xff223246) : Colors.white;
+    final foreground = dark ? const Color(0xffedf1f2) : ink;
+    final colorScheme = ColorScheme.fromSeed(
+      seedColor: olive,
+      brightness: brightness,
+      surface: surface,
+      onSurface: foreground,
+      primary: dark ? lime : olive,
+    );
+    final outline = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(9),
+      borderSide: BorderSide(color: line),
+    );
+    final theme = ThemeData(
+      brightness: brightness,
+      useMaterial3: true,
+      colorScheme: colorScheme,
+      scaffoldBackgroundColor: dark ? const Color(0xff152131) : lightBackground,
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: surface,
+        isDense: true,
+        contentPadding: const EdgeInsets.all(13),
+        border: outline,
+        enabledBorder: outline,
+        focusedBorder: outline.copyWith(
+          borderSide: BorderSide(color: colorScheme.primary),
+        ),
+        hintStyle: TextStyle(
+          color: dark ? const Color(0xffa9b6c6) : const Color(0xff64717e),
+        ),
+      ),
+    );
+    return theme.copyWith(
+      textTheme: theme.textTheme.apply(
+        bodyColor: foreground,
+        displayColor: foreground,
+      ),
+    );
+  }
+}
+
+enum _Tab { discover, watch, profile }
+
+class _ReportingNavigation extends NavigatorObserver {
+  _ReportingNavigation(this.reporting);
+
+  final AppReporting reporting;
+  ReportingPage _rootPage = ReportingPage.home;
+  Route<dynamic>? _top;
+
+  void showRoot(ReportingPage page) {
+    _rootPage = page;
+    if (_top?.settings.name == Navigator.defaultRouteName) {
+      reporting.pageEntered(page);
+    }
+  }
+
+  @override
+  void didChangeTop(Route<dynamic> topRoute, Route<dynamic>? previousTopRoute) {
+    _top = topRoute;
+    final name = topRoute.settings.name;
+    if (name == Navigator.defaultRouteName) {
+      reporting.pageEntered(_rootPage);
+      return;
+    }
+    for (final page in ReportingPage.values) {
+      if (name == page.name) {
+        reporting.pageEntered(page);
+        return;
+      }
+    }
+  }
+}
+
+class _CatalogSection {
+  _CatalogSection(this.fetch);
+
+  final Future<CatalogPage> Function(int offset) fetch;
+  final List<Story> stories = [];
+  int offset = 0;
+  bool loading = false;
+  bool failed = false;
+  bool hasMore = false;
+}
+
+class _Shell extends StatefulWidget {
+  const _Shell({
+    required this.library,
+    required this.loadHome,
+    required this.loadFeed,
+    required this.showRewardedAd,
+    this.loadPlaybackUrl,
+    this.reportingNavigation,
+  });
+  final Library library;
+  final Future<CatalogPage> Function(int offset) loadHome;
+  final Future<CatalogPage> Function(int offset) loadFeed;
+  final ShowRewardedAd showRewardedAd;
+  final EpisodeUrlLoader? loadPlaybackUrl;
+  final _ReportingNavigation? reportingNavigation;
+
+  @override
+  State<_Shell> createState() => _ShellState();
+}
+
+class _ShellState extends State<_Shell> {
+  _Tab _tab = _Tab.discover;
+  ProfilePage? _profilePage;
+  bool _searching = false;
+  String _genre = 'All';
+  final _query = TextEditingController();
+  late final _home = _CatalogSection(widget.loadHome);
+  late final _feed = _CatalogSection(widget.loadFeed);
+  int _feedIndex = 0;
+  bool _advancingFeed = false;
+  bool _feedCovered = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load(_home));
+  }
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load(_CatalogSection section) async {
+    if (section.loading) return;
+    setState(() {
+      section.loading = true;
+      section.failed = false;
+    });
+    try {
+      final page = await section.fetch(section.offset);
+      if (!mounted) return;
+      final firstPage = section.stories.isEmpty;
+      final existing = section.stories.map((story) => story.id).toSet();
+      setState(() {
+        section.stories.addAll(
+          page.stories.where((story) => existing.add(story.id)),
+        );
+        section.hasMore = page.hasMore && page.nextOffset > section.offset;
+        section.offset = page.nextOffset;
+        section.loading = false;
+      });
+      if (section == _feed &&
+          firstPage &&
+          _tab == _Tab.watch &&
+          _feed.stories.isNotEmpty &&
+          widget.loadPlaybackUrl != null) {
+        widget.library.open(_feed.stories[_feedIndex]);
+      }
+    } on Exception {
+      if (!mounted) return;
+      setState(() {
+        section.failed = true;
+        section.loading = false;
+      });
+    }
+  }
+
+  void _switchTab(_Tab tab) {
+    final enteredFeed = tab == _Tab.watch && _tab != _Tab.watch;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _tab = tab;
+      _profilePage = null;
+      _searching = false;
+    });
+    _reportRootPage();
+    if (tab == _Tab.watch && _feed.stories.isEmpty && !_feed.failed) {
+      unawaited(_load(_feed));
+    } else if (enteredFeed &&
+        widget.loadPlaybackUrl != null &&
+        _feed.stories.isNotEmpty) {
+      widget.library.open(_feed.stories[_feedIndex]);
+    }
+  }
+
+  void _showProfilePage(ProfilePage page) {
+    setState(() {
+      _tab = _Tab.profile;
+      _profilePage = page;
+      _searching = false;
+    });
+    _reportRootPage();
+  }
+
+  void _openSearch() {
+    setState(() => _searching = true);
+    _reportRootPage();
+  }
+
+  void _closePage() {
+    setState(() {
+      _profilePage = null;
+      _searching = false;
+    });
+    _reportRootPage();
+  }
+
+  void _reportRootPage() {
+    final page = _searching
+        ? ReportingPage.search
+        : switch (_profilePage) {
+            ProfilePage.history => ReportingPage.watchHistory,
+            ProfilePage.saved => ReportingPage.myList,
+            ProfilePage.plus => ReportingPage.membership,
+            ProfilePage.feedback => ReportingPage.feedback,
+            ProfilePage.about => ReportingPage.about,
+            null => switch (_tab) {
+              _Tab.discover => ReportingPage.home,
+              _Tab.watch => ReportingPage.feed,
+              _Tab.profile => ReportingPage.settings,
+            },
+          };
+    widget.reportingNavigation?.showRoot(page);
+  }
+
+  Future<Story?> _nextStory(_CatalogSection section, Story current) async {
+    if (section.loading || section.stories.isEmpty) return null;
+    final index = section.stories.indexWhere((story) => story.id == current.id);
+    if (index == section.stories.length - 1 && section.hasMore) {
+      await _load(section);
+      if (!mounted) return null;
+      if (section.failed) {
+        widget.library.toast('Could not load more stories. Try again.');
+        return null;
+      }
+    }
+    return section.stories[(index + 1) % section.stories.length];
+  }
+
+  void _showFeedStory(Story story) {
+    final index = _feed.stories.indexWhere((item) => item.id == story.id);
+    if (index >= 0) setState(() => _feedIndex = index);
+  }
+
+  Future<void> _advanceFeed() async {
+    if (_advancingFeed || _feedCovered) return;
+    _advancingFeed = true;
+    try {
+      final story = await _nextStory(_feed, _feed.stories[_feedIndex]);
+      if (!mounted || story == null || _tab != _Tab.watch || _feedCovered) {
+        return;
+      }
+      _showFeedStory(story);
+      widget.library.open(story);
+    } finally {
+      _advancingFeed = false;
+    }
+  }
+
+  void _openPlayer(Story story, {bool fromFeed = false}) {
+    if (fromFeed && _feedCovered) return;
+    FocusScope.of(context).unfocus();
+    widget.library.open(story);
+    if (fromFeed) setState(() => _feedCovered = true);
+    final navigator = Navigator.of(context);
+    final route = navigator.push<void>(
+      MaterialPageRoute(
+        settings: RouteSettings(name: ReportingPage.playback.name),
+        builder: (context) => _DetailPlayback(
+          library: widget.library,
+          initialStory: story,
+          showRewardedAd: widget.showRewardedAd,
+          loadPlaybackUrl: widget.loadPlaybackUrl,
+          findNext: (current) => _nextStory(fromFeed ? _feed : _home, current),
+          onChanged: fromFeed ? _showFeedStory : null,
+          onBack: navigator.pop,
+        ),
+      ),
+    );
+    unawaited(
+      route.whenComplete(() {
+        if (mounted && fromFeed) setState(() => _feedCovered = false);
+      }),
+    );
+  }
+
+  Widget? _catalogFooter(_CatalogSection section, {String? moreLabel}) {
+    if (section.loading) {
+      return const Padding(
+        padding: EdgeInsets.all(24),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    final empty = section.stories.isEmpty;
+    if (!section.failed && !empty && (!section.hasMore || moreLabel == null)) {
+      return null;
+    }
+    final String? message = section.failed
+        ? 'Could not load stories. Check your connection and try again.'
+        : empty
+        ? 'No stories available right now.'
+        : null;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (message != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(message, textAlign: TextAlign.center),
+            ),
+          TextButton(
+            onPressed: () => unawaited(_load(section)),
+            child: Text(section.failed || empty ? 'Try again' : moreLabel!),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final library = widget.library;
+    final showingFeed = _tab == _Tab.watch && _feed.stories.isNotEmpty;
+    final overlayStyle = showingFeed || library.dark
+        ? SystemUiOverlayStyle.light
+        : SystemUiOverlayStyle.dark;
+    final selected = _profilePage != null ? _Tab.profile : _tab;
+
+    final Widget body;
+    if (_tab == _Tab.watch) {
+      if (!showingFeed) {
+        body = Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: _catalogFooter(_feed),
+          ),
+        );
+      } else {
+        final story = _feed.stories[_feedIndex];
+        body = _Playback(
+          library: library,
+          story: story,
+          showRewardedAd: widget.showRewardedAd,
+          loadPlaybackUrl: widget.loadPlaybackUrl,
+          playbackActive: !_feedCovered,
+          onNext: _advanceFeed,
+          onOpenDetail: () => _openPlayer(story, fromFeed: true),
+        );
+      }
+    } else if (_profilePage case final page?) {
+      body = ProfileDetail(
+        page: page,
+        library: library,
+        onStory: _openPlayer,
+        onBack: _closePage,
+      );
+    } else if (_searching) {
+      body = SearchPage(
+        catalog: _home.stories,
+        query: _query,
+        onSearch: (_) => setState(() {}),
+        onStory: _openPlayer,
+        onBack: _closePage,
+        footer: _catalogFooter(_home, moreLabel: 'Search more stories'),
+      );
+    } else if (_tab == _Tab.profile) {
+      body = Profile(library: library, onPage: _showProfilePage);
+    } else {
+      final recent = library.mostRecent;
+      body = DiscoverPage(
+        catalog: _home.stories,
+        genre: _genre,
+        continueStory: recent,
+        continueEpisode: recent == null ? null : library.episodeFor(recent.id),
+        onFilter: (genre) => setState(() => _genre = genre),
+        onStory: _openPlayer,
+        onSearch: _openSearch,
+        onHistory: () => _showProfilePage(ProfilePage.history),
+        footer: _catalogFooter(_home, moreLabel: 'Load more'),
+      );
+    }
+
+    final nested = _profilePage != null || _searching;
+    final media = MediaQuery.of(context);
+    final insets = media.viewPadding;
+    final sideNavigation =
+        Theme.of(context).platform == TargetPlatform.iOS &&
+        media.size.width > media.size.height &&
+        media.size.width - insets.horizontal >= 640 &&
+        media.viewInsets.bottom == 0;
+    final edge = !sideNavigation
+        ? _NavigationEdge.bottom
+        : insets.left > insets.right
+        ? _NavigationEdge.left
+        : _NavigationEdge.right;
+    final navigation = _NavigationBar(
+      selected: selected,
+      onSelect: _switchTab,
+      edge: edge,
+    );
+    final content = showingFeed ? body : SafeArea(bottom: false, child: body);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlayStyle,
+      child: PopScope(
+        canPop: !nested && _tab == _Tab.discover,
+        onPopInvokedWithResult: (didPop, result) {
+          if (didPop) return;
+          if (nested) {
+            _closePage();
+          } else if (_tab != _Tab.discover) {
+            _switchTab(_Tab.discover);
+          }
+        },
+        child: Scaffold(
+          body: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (edge == _NavigationEdge.left) navigation,
+              Expanded(
+                key: const ValueKey('shell-content'),
+                child: Builder(
+                  builder: (context) => MediaQuery.removeViewPadding(
+                    context: context,
+                    removeLeft: edge == _NavigationEdge.left,
+                    removeRight: edge == _NavigationEdge.right,
+                    child: content,
+                  ),
+                ),
+              ),
+              if (edge == _NavigationEdge.right) navigation,
+            ],
+          ),
+          bottomNavigationBar: sideNavigation ? null : navigation,
+        ),
+      ),
+    );
+  }
+}
+
+enum _NavigationEdge { bottom, left, right }
+
+class _NavigationBar extends StatelessWidget {
+  const _NavigationBar({
+    required this.selected,
+    required this.onSelect,
+    required this.edge,
+  });
+
+  final _Tab selected;
+  final ValueChanged<_Tab> onSelect;
+  final _NavigationEdge edge;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = Palette(context);
+    final side = edge != _NavigationEdge.bottom;
+    final itemHeight = math.max(
+      54.0,
+      MediaQuery.textScalerOf(context).scale(10) + 40,
+    );
+    final railWidth = math.max(
+      76.0,
+      MediaQuery.textScalerOf(context).scale(10) * 6,
+    );
+    const destinations = [
+      (_Tab.discover, Icons.home_outlined, 'Discover'),
+      (_Tab.watch, Icons.play_circle_outline_rounded, 'Recommend'),
+      (_Tab.profile, Icons.account_circle_outlined, 'Profile'),
+    ];
+    final buttons = [
+      for (final (tab, icon, label) in destinations)
+        Semantics(
+          button: true,
+          selected: selected == tab,
+          child: InkWell(
+            onTap: () => onSelect(tab),
+            child: SizedBox(
+              height: itemHeight,
+              width: double.infinity,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      icon,
+                      size: 21,
+                      color: selected == tab ? palette.accent : palette.muted,
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: selected == tab ? palette.text : palette.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+    ];
+    final border = BorderSide(color: palette.line);
+    return Material(
+      color: palette.dark ? night : Colors.white,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: switch (edge) {
+            _NavigationEdge.bottom => Border(top: border),
+            _NavigationEdge.left => Border(right: border),
+            _NavigationEdge.right => Border(left: border),
+          },
+        ),
+        child: SafeArea(
+          top: side,
+          left: edge != _NavigationEdge.right,
+          right: edge != _NavigationEdge.left,
+          minimum: side ? EdgeInsets.zero : const EdgeInsets.only(bottom: 8),
+          child: side
+              ? SizedBox(
+                  width: railWidth,
+                  child: Center(
+                    child: SingleChildScrollView(
+                      child: Column(children: buttons),
+                    ),
+                  ),
+                )
+              : Center(
+                  heightFactor: 1,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 520),
+                    child: Row(
+                      children: [
+                        for (final button in buttons) Expanded(child: button),
+                      ],
+                    ),
+                  ),
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DetailPlayback extends StatefulWidget {
+  const _DetailPlayback({
+    required this.library,
+    required this.initialStory,
+    required this.showRewardedAd,
+    this.loadPlaybackUrl,
+    required this.findNext,
+    required this.onBack,
+    this.onChanged,
+  });
+
+  final Library library;
+  final Story initialStory;
+  final ShowRewardedAd showRewardedAd;
+  final EpisodeUrlLoader? loadPlaybackUrl;
+  final Future<Story?> Function(Story) findNext;
+  final VoidCallback onBack;
+  final ValueChanged<Story>? onChanged;
+
+  @override
+  State<_DetailPlayback> createState() => _DetailPlaybackState();
+}
+
+class _DetailPlaybackState extends State<_DetailPlayback> {
+  late Story _story = widget.initialStory;
+  bool _advancing = false;
+
+  Future<void> _next() async {
+    if (_advancing) return;
+    _advancing = true;
+    try {
+      final next = await widget.findNext(_story);
+      if (!mounted || next == null) return;
+      setState(() => _story = next);
+      widget.onChanged?.call(next);
+      widget.library.open(next);
+    } finally {
+      _advancing = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
+    value: SystemUiOverlayStyle.light,
+    child: Scaffold(
+      backgroundColor: night,
+      body: _Playback(
+        library: widget.library,
+        story: _story,
+        showRewardedAd: widget.showRewardedAd,
+        loadPlaybackUrl: widget.loadPlaybackUrl,
+        onNext: _next,
+        onBack: widget.onBack,
+      ),
+    ),
+  );
+}
+
+class _Playback extends StatelessWidget {
+  const _Playback({
+    required this.library,
+    required this.story,
+    required this.showRewardedAd,
+    this.loadPlaybackUrl,
+    required this.onNext,
+    this.playbackActive = true,
+    this.onBack,
+    this.onOpenDetail,
+  });
+
+  final Library library;
+  final Story story;
+  final ShowRewardedAd showRewardedAd;
+  final EpisodeUrlLoader? loadPlaybackUrl;
+  final bool playbackActive;
+  final VoidCallback onNext;
+  final VoidCallback? onBack;
+  final VoidCallback? onOpenDetail;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: library,
+    builder: (context, _) => StoryPlayer(
+      story: story,
+      episode: library.episodeFor(story.id),
+      saved: library.saved.contains(story.id),
+      playing: library.playing,
+      unlocked: library.unlockedFor(story.id),
+      showRewardedAd: showRewardedAd,
+      loadPlaybackUrl: loadPlaybackUrl,
+      playbackActive: playbackActive,
+      onToggleSaved: () => library.toggleSaved(story),
+      onNext: onNext,
+      onOpenDetail: onOpenDetail ?? () {},
+      onEpisode: (episode) => library.selectEpisode(story, episode),
+      onUnlock: (episode) => library.unlockEpisode(story, episode),
+      onTogglePlayback: () => library.togglePlayback(story),
+      onBack: onBack,
+    ),
+  );
+}

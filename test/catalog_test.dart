@@ -1,0 +1,285 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:storyframe/catalog.dart';
+import 'package:storyframe/ndp.dart';
+import 'package:storyframe/story.dart';
+
+void main() {
+  late SharedPreferences preferences;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    preferences = await SharedPreferences.getInstance();
+  });
+
+  test(
+    'home places featured stories first and paginates by raw list rows',
+    () async {
+      final transport = _StubNdpClient(preferences, {
+        'cardItems': [
+          {
+            'id': 'featured-1',
+            'originDramaId': 9001,
+            'title': ' Featured Story ',
+            'classifyId': 108,
+            'totalOfEpisodes': '36',
+            'introduce': ' A family secret. ',
+            'coverImgUrl': 'http://covers.example.test/featured.jpg',
+          },
+        ],
+        'all': [
+          {'id': 'featured-1', 'title': 'Duplicate', 'totalOfEpisodes': 36},
+          {
+            'id': 9002,
+            'title': 'Another Story',
+            'classifyId': 'Mystery',
+            'totalOfEpisodes': 15,
+            'coverImgUrl': 'file:///not-a-cover.jpg',
+          },
+          ...List.filled(18, null),
+        ],
+        'type_hw': [
+          {'id': '108', 'name': 'Period drama'},
+        ],
+      });
+
+      final page = await CatalogClient(transport).home();
+
+      expect(transport.path, '/overseas/dramas/listhwapp/public');
+      expect(transport.query, {'offset': '0', 'limit': '20', 'type': '10'});
+      expect(page.stories.map((story) => story.id), ['featured-1', '9002']);
+      expect(page.nextOffset, 20);
+      expect(page.hasMore, isTrue);
+
+      final featured = page.stories.first;
+      expect(featured.title, 'Featured Story');
+      expect(featured.episodes, 36);
+      expect(featured.genre, 'Period drama');
+      expect(featured.originId, '9001');
+      expect(featured.description, 'A family secret.');
+      expect(featured.image, 'https://covers.example.test/featured.jpg');
+      expect(page.stories.last.genre, 'Mystery');
+      expect(page.stories.last.image, isEmpty);
+    },
+  );
+
+  test('later home pages do not prepend the featured rows again', () async {
+    final transport = _StubNdpClient(preferences, {
+      'cardItems': [
+        {'id': 'featured', 'title': 'Featured Story', 'totalOfEpisodes': 17},
+      ],
+      'all': [
+        {'id': 'latest', 'title': 'Later Story', 'totalOfEpisodes': 36},
+      ],
+    });
+
+    final page = await CatalogClient(transport).home(offset: 20, type: '104');
+
+    expect(transport.query, {'offset': '20', 'limit': '20', 'type': '104'});
+    expect(page.stories.single.id, 'latest');
+    expect(page.nextOffset, 21);
+    expect(page.hasMore, isFalse);
+  });
+
+  test(
+    'Watch parses items and rejects rows without a usable series ID or count',
+    () async {
+      final transport = _StubNdpClient(preferences, {
+        'all': [
+          {'id': 'home', 'title': 'Home Story', 'totalOfEpisodes': 20},
+        ],
+        'items': [
+          {'originDramaId': 435, 'title': 'Feed Story', 'totalOfEpisodes': 20},
+          {'originDramaId': 0, 'title': 'Missing ID', 'totalOfEpisodes': 5},
+          {
+            'id': 'bad-count',
+            'title': 'Bad Count',
+            'totalOfEpisodes': 'unknown',
+          },
+          {'id': 'blank-title', 'title': '  ', 'totalOfEpisodes': 5},
+        ],
+      });
+
+      final page = await CatalogClient(transport).feed(offset: 10);
+
+      expect(transport.path, '/overseas/dramas/feed/public');
+      expect(transport.query, {'offset': '10', 'limit': '10'});
+      final story = page.stories.single;
+      expect(story.id, '435');
+      expect(story.title, 'Feed Story');
+      expect(story.genre, 'Other');
+      expect(story.image, isEmpty);
+      expect(page.nextOffset, 14);
+      expect(page.hasMore, isFalse);
+    },
+  );
+
+  test(
+    'an empty catalog is valid but a non-list collection is rejected',
+    () async {
+      final empty = _StubNdpClient(preferences, {'all': null});
+      final invalid = _StubNdpClient(preferences, {'items': 'unavailable'});
+
+      final page = await CatalogClient(empty).home();
+
+      expect(page.stories, isEmpty);
+      expect(page.nextOffset, 0);
+      expect(page.hasMore, isFalse);
+      await expectLater(
+        CatalogClient(invalid).feed(),
+        throwsA(isA<FormatException>()),
+      );
+    },
+  );
+
+  const series = Story('tkmp-24', 'A Story', 'Drama', 20, '', originId: '24');
+
+  test('episode detail resolves the exact selected video over HTTPS', () async {
+    final transport = _StubNdpClient(preferences, {
+      'items': [
+        {
+          'id': 'tkmp-24',
+          'pos': '3',
+          'originalVideoUrl':
+              'http://media.example.test/3.mp4?signature=signed-value',
+        },
+      ],
+    });
+
+    final url = await CatalogClient(transport).episodeUrl(series, 3);
+
+    expect(transport.path, '/overseas/timer/rl_dramas_feed/public');
+    expect(transport.query, {
+      'dramaId': 'tkmp-24',
+      'offset': '2',
+      'limit': '1',
+    });
+    expect(
+      url,
+      Uri.parse('https://media.example.test/3.mp4?signature=signed-value'),
+    );
+  });
+
+  test(
+    'episode detail retries a missing canonical ID using the origin ID',
+    () async {
+      for (final useNotFound in [true, false]) {
+        final attemptedIds = <String>[];
+        final transport = _StubNdpClient(
+          preferences,
+          {},
+          respond: (query) {
+            final id = query['dramaId']!;
+            attemptedIds.add(id);
+            if (id == series.id) {
+              if (useNotFound) throw const NdpHttpException(404);
+              return {'items': []};
+            }
+            return {
+              'items': [
+                {
+                  'id': id,
+                  'pos': 1,
+                  'originalVideoUrl': 'https://media.example.test/1.mp4',
+                },
+              ],
+            };
+          },
+        );
+
+        final url = await CatalogClient(transport).episodeUrl(series, 1);
+
+        expect(attemptedIds, ['tkmp-24', '24']);
+        expect(url.path, '/1.mp4');
+      }
+    },
+  );
+
+  test('episode detail respects the provider’s zero-based positions', () async {
+    const legacy = Story('rl-csj-12', 'A Story', 'Drama', 10, '');
+    final transport = _StubNdpClient(preferences, {
+      'items': [
+        {
+          'id': 'csj-12',
+          'pos': 1,
+          'originalVideoUrl': 'https://media.example.test/2.mp4',
+        },
+      ],
+    });
+
+    final url = await CatalogClient(transport).episodeUrl(legacy, 2);
+
+    expect(transport.query, {
+      'dramaId': 'rl-csj-12',
+      'offset': '1',
+      'limit': '1',
+    });
+    expect(url.path, '/2.mp4');
+  });
+
+  test(
+    'episode detail rejects mismatched responses and does not retry server errors',
+    () async {
+      for (final (id, position) in [('wrong-series', 2), ('tkmp-24', 1)]) {
+        final attemptedIds = <String>[];
+        final transport = _StubNdpClient(
+          preferences,
+          {},
+          respond: (query) {
+            attemptedIds.add(query['dramaId']!);
+            return {
+              'items': [
+                {
+                  'id': id,
+                  'pos': position,
+                  'originalVideoUrl': 'https://media.example.test/wrong.mp4',
+                },
+              ],
+            };
+          },
+        );
+        await expectLater(
+          CatalogClient(transport).episodeUrl(series, 2),
+          throwsA(isA<FormatException>()),
+        );
+        expect(attemptedIds, [series.id]);
+      }
+
+      final failed = _StubNdpClient(
+        preferences,
+        {},
+        respond: (_) => throw const NdpHttpException(500),
+      );
+      await expectLater(
+        CatalogClient(failed).episodeUrl(series, 1),
+        throwsA(
+          isA<NdpHttpException>().having(
+            (error) => error.statusCode,
+            'status',
+            500,
+          ),
+        ),
+      );
+      expect(failed.query['dramaId'], series.id);
+    },
+  );
+}
+
+class _StubNdpClient extends NdpClient {
+  _StubNdpClient(super.preferences, this.response, {this.respond});
+
+  final Map<String, dynamic> response;
+  final Map<String, dynamic> Function(Map<String, String>)? respond;
+  late String path;
+  late Map<String, String> query;
+
+  @override
+  Future<Map<String, dynamic>> get(
+    String path,
+    Map<String, String> query,
+  ) async {
+    this.path = path;
+    this.query = query;
+    return respond?.call(query) ?? response;
+  }
+}

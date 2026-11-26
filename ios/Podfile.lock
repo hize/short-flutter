@@ -1,0 +1,46 @@
+PODS:
+  - Ads-Global (8.4.0.5):
+    - Ads-Global/BUAdSDK (= 8.4.0.5)
+  - Ads-Global/BUAdSDK (8.4.0.5):
+    - Ads-Global/PangleSDK
+    - Ads-Global/TikTokBusinessSDK
+  - Ads-Global/PangleSDK (8.4.0.5)
+  - Ads-Global/TikTokBusinessSDK (8.4.0.5)
+  - Flutter (1.0.0)
+  - secmtp_sdk (1.0.18):
+    - Flutter
+  - TPNiOS (6.6.20):
+    - TPNiOS/TPNSDK (= 6.6.20)
+  - TPNiOS/TPNSDK (6.6.20)
+  - TPNMediationPangleAdapter (8.4.0.5.2.1):
+    - Ads-Global (= 8.4.0.5)
+    - TPNiOS (>= 6.5.60)
+
+DEPENDENCIES:
+  - Flutter (from `Flutter`)
+  - secmtp_sdk (from `.symlinks/plugins/secmtp_sdk/ios`)
+  - TPNiOS (= 6.6.20)
+  - TPNMediationPangleAdapter (= 8.4.0.5.2.1)
+
+SPEC REPOS:
+  trunk:
+    - Ads-Global
+    - TPNiOS
+    - TPNMediationPangleAdapter
+
+EXTERNAL SOURCES:
+  Flutter:
+    :path: Flutter
+  secmtp_sdk:
+    :path: ".symlinks/plugins/secmtp_sdk/ios"
+
+SPEC CHECKSUMS:
+  Ads-Global: 9522a223870ade435033e8857fb99393cf98b2ce
+  Flutter: 71a624a5bc0c04062bf19101d501e466baf2fb47
+  secmtp_sdk: f87d02c99e1ccf3e319269e9f70497398a6b5428
+  TPNiOS: b09cf4786ffe775accef300f84252d310eec2e0b
+  TPNMediationPangleAdapter: 60aadb75c99bfc9fc8d7e1fb1826844a3dda9ddc
+
+PODFILE CHECKSUM: 025395d2056b8be7c1878d1b222144c017269fd9
+
+COCOAPODS: 1.16.2

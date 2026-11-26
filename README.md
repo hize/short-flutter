@@ -1,0 +1,47 @@
+# ShortFlick
+
+ShortFlick 是面向海外用户的 Flutter 短剧应用，支持 iOS 和 Android。当前 Android 包名与 iOS Bundle ID 均为 `com.tiger.hwduanju`。
+
+## 运行与构建
+
+使用 Flutter 3.50.1 及对应平台工具链。先在项目目录执行 `flutter pub get`。
+
+| 用途 | 命令 |
+| --- | --- |
+| 运行到已启动的模拟器或已连接的设备 | `flutter run -d <device-id>` |
+| 构建 Android 调试 APK | `flutter build apk --debug` |
+| 构建 iOS 模拟器 App | `flutter build ios --simulator` |
+| 静态分析与回归测试 | `flutter analyze && flutter test` |
+
+iOS 真机安装需要配置开发团队和签名。在 Xcode 27.1 Device Hub 中可折叠与打开 iPhone Duo，检查两种屏幕布局。
+
+## 剧目与本地记录
+
+- **Discover** 通过 `GET /overseas/dramas/listhwapp/public` 加载与分页。首页顶部的 Search 入口按剧名、类型搜索已加载的剧目，支持深色模式。从播放页返回会保留查询和结果。
+- **Recommend** 通过 `GET /overseas/dramas/feed/public` 独立加载。上滑、点 Next 或当前视频播完都会切到下一条，到达列表末尾时会请求下一页。进入详情时会暂停推荐页播放。
+- **剧集播放** 通过 `GET /overseas/timer/rl_dramas_feed/public` 获取当前剧集的 HTTPS 播放地址，请求参数为 `dramaId`、`offset=集数−1` 和 `limit=1`。未解锁集数在获得广告激励后才请求。播放地址会在切集或重试时重新取得。
+- 两个接口都使用 `https://api.dramaspots.com`。NDP 默认为开启，可以通过构建参数 `--dart-define=STORYFRAME_ENABLE_NDP=false` 切换。两端请求的 `x-mygold-trace.pkg` 都是 `com.tiger.hwduanju`。应用会为每次安装生成并持久保存一个随机标识。
+- 观看历史、My list、最后选中的集数和已解锁剧集保存在本地。新安装从空列表开始。更改应用标识会创建新的系统存储空间。
+
+## 广告与内购
+
+第 1–6 集可直接选择。第 7 集起按集发起 TopOn 海外版混竞。激励视频与用于解锁的插屏并行准备，两种都可用时由 TopOn SDK 选出获胜广告位。激励视频在收到激励并关闭后解锁，插屏在确认展示并关闭后解锁。无填充、展示失败或缺少有效回调时，剧集保持锁定。解锁结果保存在设备上。
+
+在 TopOn 后台为 iOS 和 Android 分别配置激励广告位与用于解锁的插屏广告位，并将对应的 Pangle Global App ID 与 Slot ID 加到广告源。通过本地的 `--dart-define-from-file` 提供各平台的 App ID、App Key 和广告位 ID。
+
+| iOS | Android |
+| --- | --- |
+| `STORYFRAME_TOPON_IOS_APP_ID` | `STORYFRAME_TOPON_ANDROID_APP_ID` |
+| `STORYFRAME_TOPON_IOS_APP_KEY` | `STORYFRAME_TOPON_ANDROID_APP_KEY` |
+| `STORYFRAME_TOPON_IOS_REWARDED_PLACEMENT_ID` | `STORYFRAME_TOPON_ANDROID_REWARDED_PLACEMENT_ID` |
+| `STORYFRAME_TOPON_IOS_INTERSTITIAL_PLACEMENT_ID` | `STORYFRAME_TOPON_ANDROID_INTERSTITIAL_PLACEMENT_ID` |
+
+Plus 套餐预览由构建参数 `STORYFRAME_ENABLE_PLUS` 控制，默认关闭。使用 `flutter run --dart-define=STORYFRAME_ENABLE_PLUS=true` 可以查看原有订阅预览。
+
+Feedback、缓存操作与政策入口保留原型预览行为。
+
+## 事件上报
+
+前台、后台、可捕获的退出事件、页面切换、混竞结果和插屏／激励视频的广告事件通过 NDP 批量发送至 `POST /reports/v3/public`。上报队列保存在设备上，暂时失败的事件可在回到前台或下次启动时重试。用户强制结束进程且系统未发出终止回调时，应用无法记录该次退出。开发调试可在启动环境中设置 `SHORTFLICK_DISABLE_REPORTS=1`，跳过线上写入。
+
+[短剧 App 2 原型](https://storyframe-global-prototype.xxq137048616.chatgpt.site/) · [TopOn Pangle Global 配置](https://help.toponad.net/docs/Pangle-integration-instructions)

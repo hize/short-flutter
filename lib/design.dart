@@ -1,0 +1,237 @@
+// Keep using the SDK export for compatibility with Flutter 3.35–3.50.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+
+const wideLayoutWidth = 580.0;
+
+const ink = Color(0xff111a2c);
+const lime = Color(0xffd8f15a);
+const olive = Color(0xff708139);
+const night = Color(0xff1b2939);
+const lightBackground = Color(0xfff9faf8);
+
+class Palette {
+  Palette(BuildContext context)
+    : dark = Theme.of(context).brightness == Brightness.dark;
+
+  final bool dark;
+
+  Color get text => dark ? const Color(0xffedf1f2) : ink;
+  Color get surface => dark ? const Color(0xff223246) : Colors.white;
+  Color get line => dark ? const Color(0xff354456) : const Color(0xffe8ebef);
+  Color get control => dark ? const Color(0xff304052) : const Color(0xffedf0eb);
+  Color get muted => dark ? const Color(0xffa9b6c6) : const Color(0xff64717e);
+  Color get accent => dark ? lime : olive;
+}
+
+TextStyle heading(double size) => TextStyle(
+  fontSize: size,
+  fontWeight: FontWeight.w800,
+  letterSpacing: -size * .048,
+  height: 1.07,
+);
+
+class Kicker extends StatelessWidget {
+  const Kicker(this.text, {super.key, this.color});
+  final String text;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    text,
+    style: TextStyle(
+      color: color ?? Palette(context).accent,
+      fontSize: 10,
+      letterSpacing: 1.45,
+      fontWeight: FontWeight.w800,
+    ),
+  );
+}
+
+class PrimaryButton extends StatelessWidget {
+  const PrimaryButton(
+    this.label,
+    this.onPressed, {
+    super.key,
+    this.white = false,
+    this.icon,
+    this.wide = false,
+  });
+  final String label;
+  final VoidCallback onPressed;
+  final bool white;
+  final IconData? icon;
+  final bool wide;
+
+  @override
+  Widget build(BuildContext context) {
+    final labelWidget = Text(label);
+    return SizedBox(
+      width: wide ? double.infinity : null,
+      child: FilledButton(
+        onPressed: onPressed,
+        style: FilledButton.styleFrom(
+          backgroundColor: white ? Colors.white : lime,
+          foregroundColor: const Color(0xff18231e),
+          minimumSize: Size(0, wide ? 44 : 36),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+        ),
+        child: icon == null
+            ? labelWidget
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 14),
+                  const SizedBox(width: 7),
+                  Flexible(child: labelWidget),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+class RoundButton extends StatelessWidget {
+  const RoundButton(this.icon, this.label, this.onPressed, {super.key});
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: label,
+    onPressed: onPressed,
+    icon: Icon(icon, size: 18),
+    style: IconButton.styleFrom(
+      backgroundColor: Palette(context).control,
+      foregroundColor: Palette(context).text,
+      minimumSize: const Size(38, 38),
+      padding: EdgeInsets.zero,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    ),
+  );
+}
+
+class Wordmark extends StatelessWidget {
+  const Wordmark({super.key, this.onDark = false});
+  final bool onDark;
+
+  @override
+  Widget build(BuildContext context) => Text.rich(
+    const TextSpan(
+      text: 'ShortFlick',
+      children: [
+        TextSpan(
+          text: '.',
+          style: TextStyle(color: Color(0xff8ea631)),
+        ),
+      ],
+    ),
+    style: heading(25).copyWith(
+      letterSpacing: -1.7,
+      color: onDark ? Colors.white : Palette(context).text,
+      fontWeight: FontWeight.w900,
+    ),
+  );
+}
+
+class StoryCover extends StatelessWidget {
+  const StoryCover(
+    this.source, {
+    super.key,
+    this.width,
+    this.height,
+    this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
+    this.placeholderColor,
+  });
+
+  final String source;
+  final double? width;
+  final double? height;
+  final BoxFit fit;
+  final AlignmentGeometry alignment;
+  final Color? placeholderColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final placeholder = SizedBox(
+      width: width,
+      height: height,
+      child: ColoredBox(color: placeholderColor ?? Palette(context).control),
+    );
+    final uri = Uri.tryParse(source);
+    if (source.isEmpty || uri == null) return placeholder;
+
+    final ImageProvider? image;
+    if (uri.scheme == 'https' && uri.host.isNotEmpty) {
+      image = NetworkImage(source);
+    } else if (!uri.hasScheme && !uri.hasAuthority) {
+      image = AssetImage(source);
+    } else {
+      image = null;
+    }
+    if (image == null) return placeholder;
+
+    return Image(
+      image: image,
+      width: width,
+      height: height,
+      fit: fit,
+      alignment: alignment,
+      excludeFromSemantics: true,
+      frameBuilder: (context, child, frame, _) =>
+          frame == null ? placeholder : child,
+      errorBuilder: (context, error, stackTrace) => placeholder,
+    );
+  }
+}
+
+class TitleBar extends StatelessWidget {
+  const TitleBar(this.title, this.onBack, {super.key});
+  final String title;
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 24),
+    child: Row(
+      children: [
+        RoundButton(Icons.chevron_left_rounded, 'Back', onBack),
+        const SizedBox(width: 12),
+        Expanded(child: Text(title, style: heading(21))),
+      ],
+    ),
+  );
+}
+
+class PageBody extends StatelessWidget {
+  const PageBody({
+    super.key,
+    required this.children,
+    this.storageKey,
+    this.maxContentWidth = 704,
+  });
+  final List<Widget> children;
+  final String? storageKey;
+  final double maxContentWidth;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final width = constraints.maxWidth;
+      final gutter = width < wideLayoutWidth
+          ? 19.0
+          : ((width - maxContentWidth) / 2).clamp(28.0, double.infinity);
+      return ListView(
+        key: storageKey == null ? null : PageStorageKey(storageKey),
+        padding: EdgeInsets.fromLTRB(gutter, 14, gutter, 20),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        children: children,
+      );
+    },
+  );
+}

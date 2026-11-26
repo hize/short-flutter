@@ -1,0 +1,215 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pointycastle/export.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:storyframe/ndp.dart';
+
+const _uuid = '3D9F7345-ADD7-4690-8C5B-6556ADF159EA';
+const _events = [
+  {
+    'event': 'enterFore',
+    'action': 'lifecycle',
+    'page': 'launch',
+    'pageSession': 1795146628,
+    'pageTime': 0,
+    'clock': 0,
+    'localtime': 1795146628,
+  },
+];
+// Independent OpenSSL DES-CBC/PKCS#7 vector for the fixture JSON and body IV.
+const _encryptedEvents =
+    '/tJnSC+EI5nQ9xPIaNUnsClzXlHautcdcJxQ/xg7fXPvssCjRWD+vefbo3gfy3szrw'
+    'JPAvU5dNYzf2sEJ31WajREzo6qhM6fpb4MtEMpZ+cvgMDeKT1/85krbv7fJtVupIv'
+    'De3SkTKSlj/nFYRcn5Iu4pCIoFSKzMQB2GjjtJRBucWJj06dtXg';
+
+void main() {
+  late SharedPreferences preferences;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({'ndp_installation_id': _uuid});
+    preferences = await SharedPreferences.getInstance();
+  });
+
+  test(
+    'report wraps the route and sends separately encrypted gzip bytes',
+    () async {
+      final request = _ReportRequest((headers) {
+        final iv = headers['x-vi-session']!;
+        final encoded = ndpEnabled
+            ? base64
+                  .encode(_crypt(utf8.encode('{}'), iv, encrypt: true))
+                  .replaceAll('=', '')
+            : '{}';
+        return _ReportResponse(200, encoded);
+      });
+      final client = _ReportClient(request);
+      await HttpOverrides.runZoned(
+        () => NdpClient(preferences).report(_events),
+        createHttpClient: (_) => client,
+      );
+
+      final uri = client.uri;
+      final headers = request.headers.values;
+      final iv = headers['x-vi-session']!;
+      expect(iv, matches(RegExp(r'^[A-Za-z0-9]{8}$')));
+      expect(uri.scheme, 'https');
+      expect(uri.host, 'api.dramaspots.com');
+      expect(uri.hasQuery, isFalse);
+      expect(headers['ndp'], ndpEnabled ? '1' : isNull);
+      if (ndpEnabled) {
+        expect(_decrypt(uri.pathSegments.single, iv), '/reports/v3/public');
+      } else {
+        expect(uri.path, '/reports/v3/public');
+        expect(iv, '12345678');
+      }
+      expect(headers['x-vi-body'], '12345678');
+      expect(
+        headers['content-type'],
+        'application/octet-stream; charset=utf-8',
+      );
+      expect(request.followRedirects, isFalse);
+      expect(request.contentLength, request.body.length);
+      expect(client.closed, isTrue);
+
+      final trace =
+          jsonDecode(headers['x-mygold-trace']!) as Map<String, dynamic>;
+      expect(trace['uuid2'], _uuid);
+      expect(trace['pkg'], 'com.tiger.hwduanju');
+      final cookie = headers['cookie']!;
+      expect(cookie, startsWith('Session='));
+      final session = _decrypt(Uri.decodeComponent(cookie.substring(8)), iv);
+      expect(jsonDecode(session), trace);
+      expect(utf8.decode(gzip.decode(request.body)), _encryptedEvents);
+    },
+  );
+
+  test(
+    'report accepts an empty success and propagates a server failure',
+    () async {
+      Future<void> attempt(int status) {
+        final client = _ReportClient(
+          _ReportRequest((_) => _ReportResponse(status, '')),
+        );
+        return HttpOverrides.runZoned(
+          () => NdpClient(preferences).report(_events),
+          createHttpClient: (_) => client,
+        );
+      }
+
+      await attempt(204);
+      await expectLater(
+        attempt(503),
+        throwsA(
+          isA<NdpHttpException>().having(
+            (error) => error.statusCode,
+            'status',
+            503,
+          ),
+        ),
+      );
+    },
+  );
+}
+
+String _decrypt(String text, String iv) => utf8.decode(
+  _crypt(base64.decode(base64.normalize(text)), iv, encrypt: false),
+);
+
+Uint8List _crypt(List<int> bytes, String iv, {required bool encrypt}) {
+  final desKey = utf8.encode(_uuid.split('').reversed.take(8).join());
+  final padded =
+      PaddedBlockCipherImpl(
+        PKCS7Padding(),
+        CBCBlockCipher(DESedeEngine()),
+      )..init(
+        encrypt,
+        PaddedBlockCipherParameters(
+          ParametersWithIV(
+            KeyParameter(Uint8List.fromList([...desKey, ...desKey, ...desKey])),
+            utf8.encode(iv),
+          ),
+          null,
+        ),
+      );
+  return padded.process(Uint8List.fromList(bytes));
+}
+
+class _ReportClient extends Fake implements HttpClient {
+  _ReportClient(this.request);
+
+  final _ReportRequest request;
+  late Uri uri;
+  bool closed = false;
+
+  @override
+  Duration? connectionTimeout;
+
+  @override
+  Future<HttpClientRequest> postUrl(Uri url) async {
+    uri = url;
+    return request;
+  }
+
+  @override
+  void close({bool force = false}) => closed = true;
+}
+
+class _ReportRequest extends Fake implements HttpClientRequest {
+  _ReportRequest(this._respond);
+
+  final _ReportResponse Function(Map<String, String>) _respond;
+  final body = <int>[];
+
+  @override
+  final _ReportHeaders headers = _ReportHeaders();
+
+  @override
+  bool followRedirects = true;
+
+  @override
+  int contentLength = -1;
+
+  @override
+  void add(List<int> data) => body.addAll(data);
+
+  @override
+  Future<HttpClientResponse> close() async => _respond(headers.values);
+}
+
+class _ReportHeaders extends Fake implements HttpHeaders {
+  final values = <String, String>{};
+
+  @override
+  void set(String name, Object value, {bool preserveHeaderCase = false}) {
+    values[name.toLowerCase()] = value.toString();
+  }
+}
+
+class _ReportResponse extends Stream<List<int>> implements HttpClientResponse {
+  _ReportResponse(this.statusCode, this._body);
+
+  final String _body;
+
+  @override
+  final int statusCode;
+
+  @override
+  StreamSubscription<List<int>> listen(
+    void Function(List<int>)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) => Stream<List<int>>.value(utf8.encode(_body)).listen(
+    onData,
+    onError: onError,
+    onDone: onDone,
+    cancelOnError: cancelOnError,
+  );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
