@@ -9,9 +9,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_language.dart';
 import 'catalog.dart';
 import 'design.dart';
 import 'discover.dart';
+import 'l10n/app_localizations.dart';
 import 'library.dart';
 import 'ndp.dart';
 import 'player.dart';
@@ -26,7 +28,8 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   final preferences = await SharedPreferences.getInstance();
-  final ndp = NdpClient(preferences);
+  final library = Library(preferences);
+  final ndp = NdpClient(preferences, selectedLanguage: () => library.language);
   final catalog = CatalogClient(ndp);
   final reporting =
       kDebugMode && Platform.environment['SHORTFLICK_DISABLE_REPORTS'] == '1'
@@ -35,7 +38,7 @@ Future<void> main() async {
   final ads = TopOnRewardedAds(onEvent: reporting?.adEvent);
   runApp(
     Storyframe(
-      library: Library(preferences),
+      library: library,
       loadHome: (offset) => catalog.home(offset: offset),
       loadFeed: (offset) => catalog.feed(offset: offset),
       showRewardedAd: ads.show,
@@ -106,6 +109,9 @@ class _StoryframeState extends State<Storyframe> {
     builder: (context, _) => MaterialApp(
       title: 'ShortFlick',
       debugShowCheckedModeBanner: false,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      locale: widget.library.language.locale,
       theme: _theme(Brightness.light),
       darkTheme: _theme(Brightness.dark),
       themeMode: widget.library.dark ? ThemeMode.dark : ThemeMode.light,
@@ -113,6 +119,7 @@ class _StoryframeState extends State<Storyframe> {
       navigatorObservers: [?_reportingNavigation],
       home: _Shell(
         library: widget.library,
+        language: widget.library.language,
         loadHome: widget.loadHome,
         loadFeed: widget.loadFeed,
         showRewardedAd: widget.showRewardedAd,
@@ -187,6 +194,13 @@ class _StoryframeState extends State<Storyframe> {
       useMaterial3: true,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: dark ? const Color(0xff152131) : lightBackground,
+      bottomSheetTheme: BottomSheetThemeData(
+        modalBackgroundColor: surface,
+        modalBarrierColor: dark
+            ? const Color(0xb3000000)
+            : const Color(0xa8111b28),
+        surfaceTintColor: Colors.transparent,
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: surface,
@@ -258,6 +272,7 @@ class _CatalogSection {
 class _Shell extends StatefulWidget {
   const _Shell({
     required this.library,
+    required this.language,
     required this.loadHome,
     required this.loadFeed,
     required this.showRewardedAd,
@@ -265,6 +280,7 @@ class _Shell extends StatefulWidget {
     this.reportingNavigation,
   });
   final Library library;
+  final AppLanguage language;
   final Future<CatalogPage> Function(int offset) loadHome;
   final Future<CatalogPage> Function(int offset) loadFeed;
   final ShowRewardedAd showRewardedAd;
@@ -281,10 +297,10 @@ class _ShellState extends State<_Shell> {
   bool _searching = false;
   String _genre = 'All';
   final _query = TextEditingController();
-  late final _home = _CatalogSection(widget.loadHome);
-  late final _feed = _CatalogSection(widget.loadFeed);
+  late var _home = _CatalogSection(widget.loadHome);
+  late var _feed = _CatalogSection(widget.loadFeed);
   int _feedIndex = 0;
-  bool _advancingFeed = false;
+  _CatalogSection? _advancingFeed;
   bool _feedCovered = false;
 
   @override
@@ -294,20 +310,35 @@ class _ShellState extends State<_Shell> {
   }
 
   @override
+  void didUpdateWidget(_Shell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.language == widget.language) return;
+    _home = _CatalogSection(widget.loadHome);
+    _feed = _CatalogSection(widget.loadFeed);
+    _genre = 'All';
+    _feedIndex = 0;
+    unawaited(_load(_home));
+    if (_tab == _Tab.watch) unawaited(_load(_feed));
+  }
+
+  @override
   void dispose() {
     _query.dispose();
     super.dispose();
   }
 
+  bool _isCurrent(_CatalogSection section) =>
+      mounted && (section == _home || section == _feed);
+
   Future<void> _load(_CatalogSection section) async {
-    if (section.loading) return;
+    if (!_isCurrent(section) || section.loading) return;
     setState(() {
       section.loading = true;
       section.failed = false;
     });
     try {
       final page = await section.fetch(section.offset);
-      if (!mounted) return;
+      if (!_isCurrent(section)) return;
       final firstPage = section.stories.isEmpty;
       final existing = section.stories.map((story) => story.id).toSet();
       setState(() {
@@ -326,7 +357,7 @@ class _ShellState extends State<_Shell> {
         widget.library.open(_feed.stories[_feedIndex]);
       }
     } on Exception {
-      if (!mounted) return;
+      if (!_isCurrent(section)) return;
       setState(() {
         section.failed = true;
         section.loading = false;
@@ -381,6 +412,7 @@ class _ShellState extends State<_Shell> {
             ProfilePage.history => ReportingPage.watchHistory,
             ProfilePage.saved => ReportingPage.myList,
             ProfilePage.plus => ReportingPage.membership,
+            ProfilePage.language => ReportingPage.settings,
             ProfilePage.feedback => ReportingPage.feedback,
             ProfilePage.about => ReportingPage.about,
             null => switch (_tab) {
@@ -396,10 +428,11 @@ class _ShellState extends State<_Shell> {
     if (section.loading || section.stories.isEmpty) return null;
     final index = section.stories.indexWhere((story) => story.id == current.id);
     if (index == section.stories.length - 1 && section.hasMore) {
+      final error = AppLocalizations.of(context).catalogMoreFailed;
       await _load(section);
-      if (!mounted) return null;
+      if (!_isCurrent(section)) return null;
       if (section.failed) {
-        widget.library.toast('Could not load more stories. Try again.');
+        widget.library.toast(error);
         return null;
       }
     }
@@ -412,17 +445,23 @@ class _ShellState extends State<_Shell> {
   }
 
   Future<void> _advanceFeed() async {
-    if (_advancingFeed || _feedCovered) return;
-    _advancingFeed = true;
+    final section = _feed;
+    if (_advancingFeed == section || _feedCovered || section.stories.isEmpty) {
+      return;
+    }
+    _advancingFeed = section;
     try {
-      final story = await _nextStory(_feed, _feed.stories[_feedIndex]);
-      if (!mounted || story == null || _tab != _Tab.watch || _feedCovered) {
+      final story = await _nextStory(section, section.stories[_feedIndex]);
+      if (!_isCurrent(section) ||
+          story == null ||
+          _tab != _Tab.watch ||
+          _feedCovered) {
         return;
       }
       _showFeedStory(story);
       widget.library.open(story);
     } finally {
-      _advancingFeed = false;
+      if (_advancingFeed == section) _advancingFeed = null;
     }
   }
 
@@ -464,10 +503,11 @@ class _ShellState extends State<_Shell> {
     if (!section.failed && !empty && (!section.hasMore || moreLabel == null)) {
       return null;
     }
+    final strings = AppLocalizations.of(context);
     final String? message = section.failed
-        ? 'Could not load stories. Check your connection and try again.'
+        ? strings.catalogLoadFailed
         : empty
-        ? 'No stories available right now.'
+        ? strings.catalogEmpty
         : null;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 20),
@@ -481,7 +521,9 @@ class _ShellState extends State<_Shell> {
             ),
           TextButton(
             onPressed: () => unawaited(_load(section)),
-            child: Text(section.failed || empty ? 'Try again' : moreLabel!),
+            child: Text(
+              section.failed || empty ? strings.catalogRetry : moreLabel!,
+            ),
           ),
         ],
       ),
@@ -491,6 +533,7 @@ class _ShellState extends State<_Shell> {
   @override
   Widget build(BuildContext context) {
     final library = widget.library;
+    final strings = AppLocalizations.of(context);
     final showingFeed = _tab == _Tab.watch && _feed.stories.isNotEmpty;
     final overlayStyle = showingFeed || library.dark
         ? SystemUiOverlayStyle.light
@@ -532,7 +575,7 @@ class _ShellState extends State<_Shell> {
         onSearch: (_) => setState(() {}),
         onStory: _openPlayer,
         onBack: _closePage,
-        footer: _catalogFooter(_home, moreLabel: 'Search more stories'),
+        footer: _catalogFooter(_home, moreLabel: strings.catalogSearchMore),
       );
     } else if (_tab == _Tab.profile) {
       body = Profile(library: library, onPage: _showProfilePage);
@@ -547,7 +590,10 @@ class _ShellState extends State<_Shell> {
         onStory: _openPlayer,
         onSearch: _openSearch,
         onHistory: () => _showProfilePage(ProfilePage.history),
-        footer: _catalogFooter(_home, moreLabel: 'Load more'),
+        footer: _catalogFooter(_home, moreLabel: strings.catalogLoadMore),
+        onLoadMore: _home.hasMore && !_home.loading && !_home.failed
+            ? () => unawaited(_load(_home))
+            : null,
       );
     }
 
@@ -624,6 +670,7 @@ class _NavigationBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = Palette(context);
+    final strings = AppLocalizations.of(context);
     final side = edge != _NavigationEdge.bottom;
     final itemHeight = math.max(
       54.0,
@@ -633,10 +680,14 @@ class _NavigationBar extends StatelessWidget {
       76.0,
       MediaQuery.textScalerOf(context).scale(10) * 6,
     );
-    const destinations = [
-      (_Tab.discover, Icons.home_outlined, 'Discover'),
-      (_Tab.watch, Icons.play_circle_outline_rounded, 'Recommend'),
-      (_Tab.profile, Icons.account_circle_outlined, 'Profile'),
+    final destinations = [
+      (_Tab.discover, Icons.home_outlined, strings.navigationDiscover),
+      (
+        _Tab.watch,
+        Icons.play_circle_outline_rounded,
+        strings.navigationRecommend,
+      ),
+      (_Tab.profile, Icons.account_circle_outlined, strings.navigationProfile),
     ];
     final buttons = [
       for (final (tab, icon, label) in destinations)
@@ -748,9 +799,16 @@ class _DetailPlaybackState extends State<_DetailPlayback> {
   Future<void> _next() async {
     if (_advancing) return;
     _advancing = true;
+    final story = _story;
+    final episode = widget.library.episodeFor(story.id);
     try {
-      final next = await widget.findNext(_story);
-      if (!mounted || next == null) return;
+      final next = await widget.findNext(story);
+      if (!mounted ||
+          next == null ||
+          widget.library.episodeFor(story.id) != episode ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
       setState(() => _story = next);
       widget.onChanged?.call(next);
       widget.library.open(next);

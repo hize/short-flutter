@@ -1,0 +1,256 @@
+{
+  "@@locale": "en",
+  "navigationDiscover": "Discover",
+  "navigationRecommend": "Recommend",
+  "navigationProfile": "Profile",
+  "navigationBack": "Back",
+  "catalogMoreFailed": "Could not load more stories. Try again.",
+  "catalogLoadFailed": "Could not load stories. Check your connection and try again.",
+  "catalogEmpty": "No stories available right now.",
+  "catalogRetry": "Try again",
+  "catalogSearchMore": "Search more stories",
+  "catalogLoadMore": "Load more",
+  "libraryEpisodeSelected": "Episode {episode} selected",
+  "libraryEpisodeUnlocked": "Episode unlocked",
+  "libraryRemovedFromList": "Removed from My list",
+  "libraryAddedToList": "Added to My list",
+  "libraryPlaybackPreview": "Playback preview",
+  "@libraryEpisodeSelected": {
+    "placeholders": {
+      "episode": {
+        "type": "int"
+      }
+    }
+  },
+  "searchButton": "Search",
+  "discoverContinueWatching": "Continue watching",
+  "discoverViewAll": "VIEW ALL",
+  "discoverFindYourMood": "Find your mood",
+  "discoverMadeForYou": "MADE FOR YOU",
+  "discoverAllGenres": "All",
+  "discoverStoriesForYou": "Stories for you",
+  "discoverGenreStories": "{genre} stories",
+  "@discoverGenreStories": {
+    "placeholders": {
+      "genre": {
+        "type": "String"
+      }
+    }
+  },
+  "discoverCuratedDaily": "CURATED DAILY",
+  "discoverEditorsPick": "EDITOR'S PICK",
+  "discoverShortEpisodeCount": "{genre} · {count} short episodes",
+  "@discoverShortEpisodeCount": {
+    "placeholders": {
+      "genre": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "discoverStartWatching": "Start watching",
+  "discoverTopPick": "TOP PICK",
+  "discoverEpisodeBadge": "{count} EP",
+  "@discoverEpisodeBadge": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "discoverEpisodeCount": "{genre} · {count} episodes",
+  "@discoverEpisodeCount": {
+    "placeholders": {
+      "genre": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "discoverTapToWatch": "Tap to start watching",
+  "discoverResumeEpisode": "Resume episode {episode}",
+  "@discoverResumeEpisode": {
+    "placeholders": {
+      "episode": {
+        "type": "int"
+      }
+    }
+  },
+  "searchTitle": "Discover stories",
+  "searchTitleOrGenre": "Search titles or genres",
+  "searchClear": "Clear search",
+  "searchExplore": "Explore",
+  "searchResults": "Search results",
+  "searchResultCount": "{count, plural, one{{count} result} other{{count} results}}",
+  "@searchResultCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "searchNoResults": "No stories found. Try another search.",
+  "playerFallbackDescription": "One unexpected moment changes everything. Discover the story, one episode at a time.",
+  "playerPausePreview": "Pause preview",
+  "playerPlayPreview": "Play preview",
+  "playerPause": "Pause",
+  "playerPlay": "Play",
+  "playerRetryPlayback": "Retry playback",
+  "playerLoadingEpisode": "Loading episode…",
+  "playerBack": "Back",
+  "playerNowPlaying": "NOW PLAYING",
+  "playerEpisodes": "Episodes",
+  "playerPreviewProgress": "Preview progress",
+  "playerPlaybackProgress": "Playback progress",
+  "playerProgressPercent": "{percent}%",
+  "playerMyList": "My list",
+  "playerNext": "Next",
+  "playerAllEpisodes": "All episodes",
+  "playerEpisodeBadge": "EPISODE {number}",
+  "playerYourStory": "YOUR STORY",
+  "playerEpisodeSummary": "{title} · {count} episodes",
+  "playerCurrentEpisode": "Current episode {episode}",
+  "playerEpisodeCell": "Episode {episode}",
+  "playerLockedEpisodeCell": "Episode {episode}, locked",
+  "playerFreeEpisodes": "Episodes 1–{freeEpisodes} are free. Watch an ad to unlock each episode from {firstAdEpisode} onward.",
+  "playerClose": "Close",
+  "playerUnlockEpisode": "Unlock episode {number}",
+  "playerUnlockDescription": "Watch a short ad to unlock this episode and continue the story.",
+  "playerPreparingAd": "Preparing ad…",
+  "playerWatchAdToUnlock": "Watch ad to unlock",
+  "playerAdUnavailable": "Ad unavailable or closed before completion. Try again.",
+  "@playerProgressPercent": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "@playerEpisodeBadge": {
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "@playerEpisodeSummary": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@playerCurrentEpisode": {
+    "placeholders": {
+      "episode": {
+        "type": "int"
+      }
+    }
+  },
+  "@playerEpisodeCell": {
+    "placeholders": {
+      "episode": {
+        "type": "int"
+      }
+    }
+  },
+  "@playerLockedEpisodeCell": {
+    "placeholders": {
+      "episode": {
+        "type": "int"
+      }
+    }
+  },
+  "@playerFreeEpisodes": {
+    "placeholders": {
+      "freeEpisodes": {
+        "type": "int"
+      },
+      "firstAdEpisode": {
+        "type": "int"
+      }
+    }
+  },
+  "@playerUnlockEpisode": {
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "profileSpace": "YOUR SPACE",
+  "profileTitle": "Make it yours.",
+  "profilePlusKicker": "SHORTFLICK PLUS",
+  "profilePlusTitle": "More stories. Less waiting.",
+  "profilePlusBody": "Explore membership benefits and keep the stories going.",
+  "profileExplorePlus": "Explore Plus",
+  "profileWatchHistory": "Watch history",
+  "profileMyList": "My list",
+  "profileDarkAppearance": "Dark appearance",
+  "profileOn": "On",
+  "profileOff": "Off",
+  "profileLanguage": "Language",
+  "profileClearCache": "Clear cache",
+  "profileCacheSize": "24 MB",
+  "profileCacheCleared": "Cache cleared · preview",
+  "profileHelpFeedback": "Help & feedback",
+  "profileAbout": "About",
+  "profilePlusName": "ShortFlick Plus",
+  "profileHeading": "Profile",
+  "profileAboutTitle": "Stories worth a moment.",
+  "profileAboutBody": "Short dramas for wherever life takes you.",
+  "profilePrivacyPolicy": "Privacy policy",
+  "profilePrivacyPreview": "Privacy policy · preview",
+  "profileTerms": "Terms of service",
+  "profileTermsPreview": "Terms of service · preview",
+  "profileVersion": "Version",
+  "profilePrototype": "Prototype",
+  "profileHistoryIntro": "Pick up right where you left off.",
+  "profileListIntro": "Your favorite stories, all in one place.",
+  "profileHistoryEmpty": "Your watch history is empty. Start a story to see it here.",
+  "profileListEmpty": "Your list is empty. Save a story while watching to find it here.",
+  "profilePlanKicker": "MAKE EVERY MOMENT COUNT",
+  "profilePlanTitle": "Your next favorite story awaits.",
+  "profilePlanBody": "Enjoy more episodes and uninterrupted moments.",
+  "profileChoosePlan": "Choose your plan",
+  "profileWeekly": "Weekly",
+  "profileWeeklyDesc": "Flexible access",
+  "profileWeeklyPrice": "$4.99 / week",
+  "profileMonthly": "Monthly",
+  "profileMonthlyDesc": "More stories, more value",
+  "profileMonthlyPrice": "$12.99 / month",
+  "profileContinuePlan": "Continue · {plan}",
+  "profileSubscriptionPreview": "Subscription preview · no purchase made",
+  "profilePlanDisclaimer": "Example prices and plans for prototype purposes only. No payment is made.",
+  "profileFeedbackGeneral": "General feedback",
+  "profileFeedbackPlayback": "Playback issue",
+  "profileFeedbackBilling": "Subscription & billing",
+  "profileFeedbackOther": "Other",
+  "profileFeedbackToast": "Preview only · feedback not sent",
+  "profileFeedbackTitle": "We’re listening.",
+  "profileFeedbackIntro": "Tell us what we can do better.",
+  "profileFeedbackTopic": "Topic",
+  "profileFeedbackBody": "Your feedback",
+  "profileFeedbackHint": "Share your thoughts",
+  "profileFeedbackRequired": "Enter your feedback.",
+  "profileFeedbackEmail": "Email (optional)",
+  "profileFeedbackEmailHint": "For a reply",
+  "profileFeedbackEmailInvalid": "Enter a valid email.",
+  "profileFeedbackSubmit": "Submit feedback",
+  "profileFeedbackDisclaimer": "Preview only. Feedback is not sent or saved.",
+  "@profileContinuePlan": {
+    "description": "Confirmation action for the selected Plus preview plan.",
+    "placeholders": {
+      "plan": {
+        "type": "String"
+      }
+    }
+  }
+}

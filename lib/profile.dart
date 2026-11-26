@@ -2,8 +2,10 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import 'app_language.dart';
 import 'design.dart';
 import 'discover.dart';
+import 'l10n/app_localizations.dart';
 import 'library.dart';
 import 'story.dart';
 
@@ -12,7 +14,7 @@ const plusEnabled = bool.fromEnvironment(
   defaultValue: false,
 );
 
-enum ProfilePage { history, saved, plus, feedback, about }
+enum ProfilePage { history, saved, plus, language, feedback, about }
 
 class Profile extends StatelessWidget {
   const Profile({super.key, required this.library, required this.onPage});
@@ -20,80 +22,92 @@ class Profile extends StatelessWidget {
   final ValueChanged<ProfilePage> onPage;
 
   @override
-  Widget build(BuildContext context) => PageBody(
-    storageKey: 'profile',
-    children: [
-      Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Kicker('YOUR SPACE'),
-                const SizedBox(height: 6),
-                Text('Make it yours.', style: heading(27)),
-              ],
+  Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context);
+    return PageBody(
+      storageKey: 'profile',
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Kicker(strings.profileSpace),
+                  const SizedBox(height: 6),
+                  Text(strings.profileTitle, style: heading(27)),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            CircleAvatar(
+              radius: 19,
+              backgroundColor: Palette(context).control,
+              foregroundColor: Palette(context).text,
+              child: const Icon(Icons.auto_awesome, size: 17),
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        if (plusEnabled) ...[
+          _Panel(
+            kicker: strings.profilePlusKicker,
+            title: strings.profilePlusTitle,
+            body: strings.profilePlusBody,
+            action: PrimaryButton(
+              strings.profileExplorePlus,
+              () => onPage(ProfilePage.plus),
             ),
           ),
-          const SizedBox(width: 12),
-          CircleAvatar(
-            radius: 19,
-            backgroundColor: Palette(context).control,
-            foregroundColor: Palette(context).text,
-            child: const Icon(Icons.auto_awesome, size: 17),
-          ),
+          const SizedBox(height: 15),
         ],
-      ),
-      const SizedBox(height: 24),
-      if (plusEnabled) ...[
-        _Panel(
-          kicker: 'SHORTFLICK PLUS',
-          title: 'More stories. Less waiting.',
-          body: 'Explore membership benefits and keep the stories going.',
-          action: PrimaryButton('Explore Plus', () => onPage(ProfilePage.plus)),
-        ),
+        _Group([
+          _Row(
+            strings.profileWatchHistory,
+            icon: Icons.history_rounded,
+            onTap: () => onPage(ProfilePage.history),
+          ),
+          _Row(
+            strings.profileMyList,
+            icon: Icons.favorite_border_rounded,
+            onTap: () => onPage(ProfilePage.saved),
+          ),
+        ]),
         const SizedBox(height: 15),
+        _Group([
+          _Row(
+            strings.profileLanguage,
+            icon: Icons.language_rounded,
+            value: library.language.nativeName,
+            onTap: () => onPage(ProfilePage.language),
+          ),
+          _Row(
+            strings.profileDarkAppearance,
+            icon: Icons.brightness_6_outlined,
+            value: library.dark ? strings.profileOn : strings.profileOff,
+            onTap: library.toggleTheme,
+          ),
+          _Row(
+            strings.profileClearCache,
+            icon: Icons.blur_circular,
+            value: strings.profileCacheSize,
+            onTap: () => library.toast(strings.profileCacheCleared),
+          ),
+          _Row(
+            strings.profileHelpFeedback,
+            icon: Icons.edit_outlined,
+            onTap: () => onPage(ProfilePage.feedback),
+          ),
+          _Row(
+            strings.profileAbout,
+            icon: Icons.info_outline_rounded,
+            onTap: () => onPage(ProfilePage.about),
+          ),
+        ]),
       ],
-      _Group([
-        _Row(
-          'Watch history',
-          icon: Icons.history_rounded,
-          onTap: () => onPage(ProfilePage.history),
-        ),
-        _Row(
-          'My list',
-          icon: Icons.favorite_border_rounded,
-          onTap: () => onPage(ProfilePage.saved),
-        ),
-      ]),
-      const SizedBox(height: 15),
-      _Group([
-        _Row(
-          'Dark appearance',
-          icon: Icons.brightness_6_outlined,
-          value: library.dark ? 'On' : 'Off',
-          onTap: library.toggleTheme,
-        ),
-        _Row(
-          'Clear cache',
-          icon: Icons.blur_circular,
-          value: '24 MB',
-          onTap: () => library.toast('Cache cleared · preview'),
-        ),
-        _Row(
-          'Help & feedback',
-          icon: Icons.edit_outlined,
-          onTap: () => onPage(ProfilePage.feedback),
-        ),
-        _Row(
-          'About',
-          icon: Icons.info_outline_rounded,
-          onTap: () => onPage(ProfilePage.about),
-        ),
-      ]),
-    ],
-  );
+    );
+  }
 }
 
 class ProfileDetail extends StatelessWidget {
@@ -112,35 +126,48 @@ class ProfileDetail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context);
     final title = switch (page) {
-      ProfilePage.history => 'Watch history',
-      ProfilePage.saved => 'My list',
-      ProfilePage.plus => plusEnabled ? 'ShortFlick Plus' : 'Profile',
-      ProfilePage.feedback => 'Help & feedback',
-      ProfilePage.about => 'About',
+      ProfilePage.history => strings.profileWatchHistory,
+      ProfilePage.saved => strings.profileMyList,
+      ProfilePage.plus =>
+        plusEnabled ? strings.profilePlusName : strings.profileHeading,
+      ProfilePage.language => strings.profileLanguage,
+      ProfilePage.feedback => strings.profileHelpFeedback,
+      ProfilePage.about => strings.profileAbout,
     };
     final content = switch (page) {
-      ProfilePage.history => _collection(true),
-      ProfilePage.saved => _collection(false),
+      ProfilePage.history => _collection(strings, true),
+      ProfilePage.saved => _collection(strings, false),
       ProfilePage.plus => [if (plusEnabled) _Plans(onToast: library.toast)],
+      ProfilePage.language => [
+        _Group([
+          for (final language in AppLanguage.values)
+            _Row(
+              language.nativeName,
+              selected: library.language == language,
+              onTap: () => library.setLanguage(language),
+            ),
+        ]),
+      ],
       ProfilePage.feedback => [_Feedback(onToast: library.toast)],
       ProfilePage.about => [
-        const _Panel(
-          title: 'Stories worth a moment.',
-          body: 'Short dramas for wherever life takes you.',
+        _Panel(
+          title: strings.profileAboutTitle,
+          body: strings.profileAboutBody,
           wordmark: true,
         ),
         const SizedBox(height: 15),
         _Group([
           _Row(
-            'Privacy policy',
-            onTap: () => library.toast('Privacy policy · preview'),
+            strings.profilePrivacyPolicy,
+            onTap: () => library.toast(strings.profilePrivacyPreview),
           ),
           _Row(
-            'Terms of service',
-            onTap: () => library.toast('Terms of service · preview'),
+            strings.profileTerms,
+            onTap: () => library.toast(strings.profileTermsPreview),
           ),
-          const _Row('Version', value: 'Prototype'),
+          _Row(strings.profileVersion, value: strings.profilePrototype),
         ]),
       ],
     };
@@ -150,21 +177,13 @@ class ProfileDetail extends StatelessWidget {
     );
   }
 
-  List<Widget> _collection(bool history) {
+  List<Widget> _collection(AppLocalizations strings, bool history) {
     final ids = history ? library.history : library.saved;
     return [
-      _Fine(
-        history
-            ? 'Pick up right where you left off.'
-            : 'Your favorite stories, all in one place.',
-      ),
+      _Fine(history ? strings.profileHistoryIntro : strings.profileListIntro),
       const SizedBox(height: 12),
       if (ids.isEmpty)
-        _Fine(
-          history
-              ? 'Your watch history is empty. Start a story to see it here.'
-              : 'Your list is empty. Save a story while watching to find it here.',
-        ),
+        _Fine(history ? strings.profileHistoryEmpty : strings.profileListEmpty),
       for (final id in ids)
         if (library.storyFor(id) case final story?)
           Padding(
@@ -259,36 +278,50 @@ class _Group extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row(this.label, {this.icon, this.value, this.onTap});
+  const _Row(this.label, {this.icon, this.value, this.selected, this.onTap});
   final String label;
   final IconData? icon;
   final String? value;
+  final bool? selected;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final palette = Palette(context);
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 17),
-        child: Row(
-          spacing: 12,
-          children: [
-            if (icon != null)
-              SizedBox(
-                width: 23,
-                child: Icon(icon, size: 18, color: palette.accent),
+    return Semantics(
+      button: onTap != null,
+      selected: selected,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 17),
+          child: Row(
+            spacing: 12,
+            children: [
+              if (icon != null)
+                SizedBox(
+                  width: 23,
+                  child: Icon(icon, size: 18, color: palette.accent),
+                ),
+              Expanded(
+                child: Text(label, style: const TextStyle(fontSize: 13)),
               ),
-            Expanded(child: Text(label, style: const TextStyle(fontSize: 13))),
-            if (value != null)
-              Text(
-                value!,
-                style: TextStyle(fontSize: 12, color: palette.muted),
-              ),
-            if (onTap != null)
-              Icon(Icons.chevron_right, size: 16, color: palette.muted),
-          ],
+              if (value != null)
+                Flexible(
+                  child: Text(
+                    value!,
+                    textAlign: TextAlign.end,
+                    style: TextStyle(fontSize: 12, color: palette.muted),
+                  ),
+                ),
+              if (selected == true)
+                Icon(Icons.check_rounded, size: 16, color: palette.accent)
+              else if (selected == false)
+                const SizedBox(width: 16)
+              else if (onTap != null)
+                Icon(Icons.chevron_right, size: 16, color: palette.muted),
+            ],
+          ),
         ),
       ),
     );
@@ -307,30 +340,43 @@ class _PlansState extends State<_Plans> {
   bool _monthly = false;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      const _Panel(
-        kicker: 'MAKE EVERY MOMENT COUNT',
-        title: 'Your next favorite story awaits.',
-        body: 'Enjoy more episodes and uninterrupted moments.',
-      ),
-      const SectionTitle('Choose your plan'),
-      _plan(false, 'Weekly', 'Flexible access', r'$4.99 / week'),
-      const SizedBox(height: 9),
-      _plan(true, 'Monthly', 'More stories, more value', r'$12.99 / month'),
-      const SizedBox(height: 24),
-      PrimaryButton(
-        'Continue · ${_monthly ? 'Monthly' : 'Weekly'}',
-        () => widget.onToast('Subscription preview · no purchase made'),
-        wide: true,
-      ),
-      const SizedBox(height: 10),
-      const _Fine(
-        'Example prices and plans for prototype purposes only. No payment is made.',
-      ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _Panel(
+          kicker: strings.profilePlanKicker,
+          title: strings.profilePlanTitle,
+          body: strings.profilePlanBody,
+        ),
+        SectionTitle(strings.profileChoosePlan),
+        _plan(
+          false,
+          strings.profileWeekly,
+          strings.profileWeeklyDesc,
+          strings.profileWeeklyPrice,
+        ),
+        const SizedBox(height: 9),
+        _plan(
+          true,
+          strings.profileMonthly,
+          strings.profileMonthlyDesc,
+          strings.profileMonthlyPrice,
+        ),
+        const SizedBox(height: 24),
+        PrimaryButton(
+          strings.profileContinuePlan(
+            _monthly ? strings.profileMonthly : strings.profileWeekly,
+          ),
+          () => widget.onToast(strings.profileSubscriptionPreview),
+          wide: true,
+        ),
+        const SizedBox(height: 10),
+        _Fine(strings.profilePlanDisclaimer),
+      ],
+    );
+  }
 
   Widget _plan(bool monthly, String name, String description, String price) {
     final palette = Palette(context);
@@ -376,11 +422,14 @@ class _PlansState extends State<_Plans> {
                     ],
                   ),
                 ),
-                Text(
-                  price,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 14,
+                Flexible(
+                  child: Text(
+                    price,
+                    textAlign: TextAlign.end,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 14,
+                    ),
                   ),
                 ),
               ],
@@ -400,69 +449,83 @@ class _Feedback extends StatefulWidget {
   State<_Feedback> createState() => _FeedbackState();
 }
 
+enum _FeedbackTopic { general, playback, billing, other }
+
 class _FeedbackState extends State<_Feedback> {
   final _form = GlobalKey<FormState>();
   static const _topics = [
-    'General feedback',
-    'Playback issue',
-    if (plusEnabled) 'Subscription & billing',
-    'Other',
+    _FeedbackTopic.general,
+    _FeedbackTopic.playback,
+    if (plusEnabled) _FeedbackTopic.billing,
+    _FeedbackTopic.other,
   ];
 
   void _submit() {
     if (!_form.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
-    widget.onToast('Preview only · feedback not sent');
+    widget.onToast(AppLocalizations.of(context).profileFeedbackToast);
   }
 
   @override
-  Widget build(BuildContext context) => Form(
-    key: _form,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('We’re listening.', style: heading(20)),
-        const SizedBox(height: 8),
-        const _Fine('Tell us what we can do better.'),
-        const _FieldLabel('Topic'),
-        DropdownButtonFormField<String>(
-          initialValue: _topics.first,
-          isExpanded: true,
-          dropdownColor: Palette(context).surface,
-          items: [
-            for (final topic in _topics)
-              DropdownMenuItem(value: topic, child: Text(topic)),
-          ],
-          onChanged: (_) {},
-        ),
-        const _FieldLabel('Your feedback'),
-        TextFormField(
-          minLines: 4,
-          maxLines: 6,
-          decoration: const InputDecoration(hintText: 'Share your thoughts'),
-          validator: (value) => value == null || value.trim().isEmpty
-              ? 'Enter your feedback.'
-              : null,
-        ),
-        const _FieldLabel('Email (optional)'),
-        TextFormField(
-          keyboardType: TextInputType.emailAddress,
-          autocorrect: false,
-          decoration: const InputDecoration(hintText: 'For a reply'),
-          validator: (value) =>
-              value == null ||
-                  value.trim().isEmpty ||
-                  RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(value.trim())
-              ? null
-              : 'Enter a valid email.',
-        ),
-        const SizedBox(height: 20),
-        PrimaryButton('Submit feedback', _submit, wide: true),
-        const SizedBox(height: 10),
-        const _Fine('Preview only. Feedback is not sent or saved.'),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context);
+    String topicName(_FeedbackTopic topic) => switch (topic) {
+      _FeedbackTopic.general => strings.profileFeedbackGeneral,
+      _FeedbackTopic.playback => strings.profileFeedbackPlayback,
+      _FeedbackTopic.billing => strings.profileFeedbackBilling,
+      _FeedbackTopic.other => strings.profileFeedbackOther,
+    };
+
+    return Form(
+      key: _form,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(strings.profileFeedbackTitle, style: heading(20)),
+          const SizedBox(height: 8),
+          _Fine(strings.profileFeedbackIntro),
+          _FieldLabel(strings.profileFeedbackTopic),
+          DropdownButtonFormField<_FeedbackTopic>(
+            initialValue: _topics.first,
+            isExpanded: true,
+            dropdownColor: Palette(context).surface,
+            items: [
+              for (final topic in _topics)
+                DropdownMenuItem(value: topic, child: Text(topicName(topic))),
+            ],
+            onChanged: (_) {},
+          ),
+          _FieldLabel(strings.profileFeedbackBody),
+          TextFormField(
+            minLines: 4,
+            maxLines: 6,
+            decoration: InputDecoration(hintText: strings.profileFeedbackHint),
+            validator: (value) => value == null || value.trim().isEmpty
+                ? strings.profileFeedbackRequired
+                : null,
+          ),
+          _FieldLabel(strings.profileFeedbackEmail),
+          TextFormField(
+            keyboardType: TextInputType.emailAddress,
+            autocorrect: false,
+            decoration: InputDecoration(
+              hintText: strings.profileFeedbackEmailHint,
+            ),
+            validator: (value) =>
+                value == null ||
+                    value.trim().isEmpty ||
+                    RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(value.trim())
+                ? null
+                : strings.profileFeedbackEmailInvalid,
+          ),
+          const SizedBox(height: 20),
+          PrimaryButton(strings.profileFeedbackSubmit, _submit, wide: true),
+          const SizedBox(height: 10),
+          _Fine(strings.profileFeedbackDisclaimer),
+        ],
+      ),
+    );
+  }
 }
 
 class _FieldLabel extends StatelessWidget {

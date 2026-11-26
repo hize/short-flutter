@@ -195,7 +195,7 @@ class AppReporting {
         'event': event,
         'action': action,
         'page': _page,
-        if (_previousPage case final previous?) 'refer': previous,
+        'refer': ?_previousPage,
         'pageSession': _pageSession,
         'pageTime': (clock - _pageEnteredClock) ~/ 1000,
         'clock': clock,

@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pointycastle/export.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:storyframe/app_language.dart';
 import 'package:storyframe/ndp.dart';
 
 const _uuid = '3D9F7345-ADD7-4690-8C5B-6556ADF159EA';
@@ -48,7 +49,10 @@ void main() {
       });
       final client = _ReportClient(request);
       await HttpOverrides.runZoned(
-        () => NdpClient(preferences).report(_events),
+        () => NdpClient(
+          preferences,
+          selectedLanguage: () => AppLanguage.portuguese,
+        ).report(_events),
         createHttpClient: (_) => client,
       );
 
@@ -79,6 +83,8 @@ void main() {
           jsonDecode(headers['x-mygold-trace']!) as Map<String, dynamic>;
       expect(trace['uuid2'], _uuid);
       expect(trace['pkg'], 'com.tiger.hwduanju');
+      expect(trace['language'], 'pt');
+      expect(trace['sub'], 'br');
       final cookie = headers['cookie']!;
       expect(cookie, startsWith('Session='));
       final session = _decrypt(Uri.decodeComponent(cookie.substring(8)), iv);

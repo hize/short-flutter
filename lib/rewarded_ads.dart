@@ -12,7 +12,7 @@ import 'package:secmtp_sdk/at_rewarded.dart';
 import 'package:secmtp_sdk/at_rewarded_response.dart';
 
 typedef ShowRewardedAd = Future<bool> Function();
-typedef _AdEvent =
+typedef AdEventReporter =
     void Function(String event, String action, Map<String, Object?> context);
 
 const _loadTimeout = Duration(seconds: 10);
@@ -20,7 +20,7 @@ const _setupTimeout = Duration(seconds: 20);
 const _showTimeout = Duration(minutes: 3);
 
 class TopOnRewardedAds {
-  TopOnRewardedAds({_AdEvent? onEvent}) : _onEvent = onEvent;
+  TopOnRewardedAds({AdEventReporter? onEvent}) : _onEvent = onEvent;
 
   static const _mixChannel = MethodChannel('com.tiger.hwduanju/topon_mix');
   static const _ios = (
@@ -44,7 +44,7 @@ class TopOnRewardedAds {
     ),
   );
 
-  final _AdEvent? _onEvent;
+  final AdEventReporter? _onEvent;
   bool _initialized = false;
   bool _busy = false;
 
@@ -59,7 +59,7 @@ class TopOnRewardedAds {
     if (config == null ||
         config.appId.isEmpty ||
         config.appKey.isEmpty ||
-        (config.rewarded.isEmpty && config.interstitial.isEmpty)) {
+        config.rewarded == config.interstitial) {
       return false;
     }
 
@@ -173,10 +173,14 @@ class _AdCandidate {
     'segment_id': 'segment_id',
     'Channel': 'channel',
   };
+  static final _sdkErrorCode = RegExp(
+    r'\bcode["\s]*[:=]\s*"?(-?\d+)',
+    caseSensitive: false,
+  );
 
   final _AdFormat format;
   final String placement;
-  final _AdEvent? _onEvent;
+  final AdEventReporter? _onEvent;
   final _clock = Stopwatch()..start();
   final _loaded = Completer<bool>();
   final _closed = Completer<bool>();
@@ -386,7 +390,7 @@ class _AdCandidate {
       'adunit_format': format.label,
       if (_isRewarded) 'rewardState': _rewarded ? 1 : 0,
       for (final field in _fields.entries)
-        if (_scalar(extra[field.value]) case final value?) field.key: value,
+        field.key: ?_scalar(extra[field.value]),
     };
     if (extra['scenario_id'] case final String scene when scene.isNotEmpty) {
       info['scenario_id'] = scene;
@@ -399,7 +403,9 @@ class _AdCandidate {
       'session': _session,
       'clock': _clock.elapsedMilliseconds / 1000,
       if (error != null && error.isNotEmpty) 'error': error,
-      if (_scalar(extra['error_code']) case final code?) 'code': code,
+      'code':
+          ?(_scalar(extra['error_code']) ??
+          int.tryParse(_sdkErrorCode.firstMatch(error ?? '')?.group(1) ?? '')),
     });
   }
 

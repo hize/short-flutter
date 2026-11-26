@@ -2,6 +2,8 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import 'l10n/app_localizations.dart';
+
 const wideLayoutWidth = 580.0;
 
 const ink = Color(0xff111a2c);
@@ -200,7 +202,11 @@ class TitleBar extends StatelessWidget {
     padding: const EdgeInsets.only(bottom: 24),
     child: Row(
       children: [
-        RoundButton(Icons.chevron_left_rounded, 'Back', onBack),
+        RoundButton(
+          Icons.chevron_left_rounded,
+          AppLocalizations.of(context).navigationBack,
+          onBack,
+        ),
         const SizedBox(width: 12),
         Expanded(child: Text(title, style: heading(21))),
       ],

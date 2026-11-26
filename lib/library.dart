@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_language.dart';
+import 'l10n/app_localizations.dart';
 import 'story.dart';
 
 class Library extends ChangeNotifier {
@@ -39,6 +41,7 @@ class Library extends ChangeNotifier {
       }
     }
     dark = decoded['dark'] == true;
+    _language = AppLanguage.fromCode(decoded['language']);
     _saved.addAll(_storedIds(decoded['saved']));
     _history.addAll(_storedIds(decoded['history']));
     final episodes = decoded['episodes'];
@@ -80,6 +83,7 @@ class Library extends ChangeNotifier {
   final Map<String, int> _episodes = {};
   final Map<String, Set<int>> _unlocked = {};
   Future<void>? _pendingSave;
+  AppLanguage _language = AppLanguage.english;
   bool dark = false;
   bool playing = false;
   String? message;
@@ -88,6 +92,8 @@ class Library extends ChangeNotifier {
   Set<String> get saved => Set.unmodifiable(_saved);
   List<String> get history => List.unmodifiable(_history);
   Story? get mostRecent => _history.isEmpty ? null : _stories[_history.first];
+  AppLanguage get language => _language;
+  AppLocalizations get _strings => lookupAppLocalizations(language.locale);
 
   Story? storyFor(String id) => _stories[id];
 
@@ -122,7 +128,7 @@ class Library extends ChangeNotifier {
     if (!isAvailable(story.id, episode)) return;
     _episodes[story.id] = episode;
     _recordWatch(story);
-    toast('Episode $episode selected');
+    toast(_strings.libraryEpisodeSelected(episode));
   }
 
   void unlockEpisode(Story story, int episode) {
@@ -130,7 +136,7 @@ class Library extends ChangeNotifier {
     _unlocked.putIfAbsent(story.id, () => {}).add(episode);
     _episodes[story.id] = episode;
     _recordWatch(story);
-    toast('Episode unlocked');
+    toast(_strings.libraryEpisodeUnlocked);
   }
 
   void toggleSaved(Story story) {
@@ -138,7 +144,9 @@ class Library extends ChangeNotifier {
     final removed = _saved.remove(story.id);
     if (!removed) _saved.add(story.id);
     _save();
-    toast(removed ? 'Removed from My list' : 'Added to My list');
+    toast(
+      removed ? _strings.libraryRemovedFromList : _strings.libraryAddedToList,
+    );
   }
 
   void toggleTheme() {
@@ -147,10 +155,19 @@ class Library extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setLanguage(AppLanguage language) {
+    if (_language == language) return;
+    _language = language;
+    _toastTimer?.cancel();
+    message = null;
+    _save();
+    notifyListeners();
+  }
+
   void togglePlayback(Story story) {
     playing = !playing;
     if (playing) _recordWatch(story);
-    toast('Playback preview');
+    toast(_strings.libraryPlaybackPreview);
   }
 
   void toast(String text) {
@@ -174,6 +191,7 @@ class Library extends ChangeNotifier {
   void _save() {
     final encoded = jsonEncode({
       'dark': dark,
+      'language': language.code,
       'saved': _saved.toList(),
       'history': _history,
       'firstAdEpisode': firstAdEpisode,

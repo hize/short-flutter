@@ -1,8 +1,12 @@
+import 'dart:async';
+
 // Keep using the SDK export for compatibility with Flutter 3.35–3.50.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 
 import 'design.dart';
+import 'l10n/app_localizations.dart';
 import 'story.dart';
 
 class DiscoverPage extends StatelessWidget {
@@ -17,6 +21,7 @@ class DiscoverPage extends StatelessWidget {
     required this.onSearch,
     required this.onHistory,
     this.footer,
+    this.onLoadMore,
   });
 
   final List<Story> catalog;
@@ -28,10 +33,12 @@ class DiscoverPage extends StatelessWidget {
   final VoidCallback onSearch;
   final VoidCallback onHistory;
   final Widget? footer;
+  final VoidCallback? onLoadMore;
 
   @override
   Widget build(BuildContext context) {
     final palette = Palette(context);
+    final strings = AppLocalizations.of(context);
     final featured = catalog.isEmpty ? null : catalog.first;
     final availableGenres = {
       'All',
@@ -41,7 +48,7 @@ class DiscoverPage extends StatelessWidget {
     final filtered = catalog.where(
       (story) => genre == 'All' || story.genre == genre,
     );
-    return PageBody(
+    final content = PageBody(
       storageKey: 'discover',
       maxContentWidth: 850,
       children: [
@@ -58,7 +65,7 @@ class DiscoverPage extends StatelessWidget {
                 minimumSize: const Size(0, 44),
               ),
               icon: const Icon(Icons.search_rounded, size: 18),
-              label: const Text('Search'),
+              label: Text(strings.searchButton),
             ),
           ],
         ),
@@ -67,8 +74,8 @@ class DiscoverPage extends StatelessWidget {
           _Hero(story: featured, onWatch: () => onStory(featured)),
         if (continueStory case final story?) ...[
           SectionTitle(
-            'Continue watching',
-            caption: 'VIEW ALL',
+            strings.discoverContinueWatching,
+            caption: strings.discoverViewAll,
             onCaption: onHistory,
           ),
           Align(
@@ -84,7 +91,10 @@ class DiscoverPage extends StatelessWidget {
           ),
         ],
         if (catalog.isNotEmpty) ...[
-          const SectionTitle('Find your mood', caption: 'MADE FOR YOU'),
+          SectionTitle(
+            strings.discoverFindYourMood,
+            caption: strings.discoverMadeForYou,
+          ),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
@@ -116,15 +126,19 @@ class DiscoverPage extends StatelessWidget {
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      child: Text(option),
+                      child: Text(
+                        option == 'All' ? strings.discoverAllGenres : option,
+                      ),
                     ),
                   ),
               ],
             ),
           ),
           SectionTitle(
-            genre == 'All' ? 'Stories for you' : '$genre stories',
-            caption: 'CURATED DAILY',
+            genre == 'All'
+                ? strings.discoverStoriesForYou
+                : strings.discoverGenreStories(genre),
+            caption: strings.discoverCuratedDaily,
           ),
           LayoutBuilder(
             builder: (context, constraints) {
@@ -164,7 +178,67 @@ class DiscoverPage extends StatelessWidget {
           Padding(padding: const EdgeInsets.only(top: 16), child: footer),
       ],
     );
+    return _DiscoverScrollLoader(onLoadMore: onLoadMore, child: content);
   }
+}
+
+class _DiscoverScrollLoader extends StatefulWidget {
+  const _DiscoverScrollLoader({required this.onLoadMore, required this.child});
+
+  final VoidCallback? onLoadMore;
+  final Widget child;
+
+  @override
+  State<_DiscoverScrollLoader> createState() => _DiscoverScrollLoaderState();
+}
+
+class _DiscoverScrollLoaderState extends State<_DiscoverScrollLoader> {
+  static const _loadMoreDistance = 320.0;
+
+  bool _userScrolling = false;
+  bool _dragTowardsEnd = false;
+  bool _requestedPage = false;
+
+  bool _handleScroll(ScrollNotification notification) {
+    if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
+      return false;
+    }
+
+    final towardsEnd = switch (notification) {
+      ScrollUpdateNotification(:final scrollDelta) => (scrollDelta ?? 0) > 0,
+      OverscrollNotification(:final overscroll) => overscroll > 0,
+      _ => false,
+    };
+    switch (notification) {
+      case ScrollStartNotification(:final dragDetails):
+        _userScrolling = dragDetails != null;
+        _dragTowardsEnd = false;
+        _requestedPage = false;
+      case UserScrollNotification(:final direction):
+        _dragTowardsEnd = direction == ScrollDirection.reverse;
+      case ScrollEndNotification():
+        _userScrolling = false;
+    }
+    if (_userScrolling &&
+        _dragTowardsEnd &&
+        !_requestedPage &&
+        widget.onLoadMore != null &&
+        towardsEnd &&
+        notification.metrics.extentAfter <= _loadMoreDistance) {
+      _requestedPage = true;
+      scheduleMicrotask(() {
+        if (mounted) widget.onLoadMore?.call();
+      });
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      NotificationListener<ScrollNotification>(
+        onNotification: _handleScroll,
+        child: widget.child,
+      );
 }
 
 class SectionTitle extends StatelessWidget {
@@ -213,6 +287,7 @@ class _Hero extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
+      final strings = AppLocalizations.of(context);
       final width = constraints.maxWidth;
       final wide = width >= 510;
       final short = MediaQuery.sizeOf(context).height < 720;
@@ -274,7 +349,7 @@ class _Hero extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const _Badge("EDITOR'S PICK", featured: true),
+                        _Badge(strings.discoverEditorsPick, featured: true),
                         const SizedBox(height: 9),
                         Text(
                           story.title,
@@ -284,7 +359,10 @@ class _Hero extends StatelessWidget {
                         ),
                         const SizedBox(height: 9),
                         Text(
-                          '${story.genre} · ${story.episodes} short episodes',
+                          strings.discoverShortEpisodeCount(
+                            story.genre,
+                            story.episodes,
+                          ),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -294,7 +372,7 @@ class _Hero extends StatelessWidget {
                         ),
                         const SizedBox(height: 13),
                         PrimaryButton(
-                          'Start watching',
+                          strings.discoverStartWatching,
                           onWatch,
                           white: true,
                           icon: Icons.play_arrow_rounded,
@@ -345,54 +423,61 @@ class _StoryCard extends StatelessWidget {
   final bool featured;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(12),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: AspectRatio(
-            aspectRatio: 119 / 157,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                StoryCover(story.image),
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.bottomCenter,
-                      end: Alignment.topCenter,
-                      colors: [Color(0x66162231), Color(0x00162231)],
-                      stops: [0, .55],
+  Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: AspectRatio(
+              aspectRatio: 119 / 157,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  StoryCover(story.image),
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.bottomCenter,
+                        end: Alignment.topCenter,
+                        colors: [Color(0x66162231), Color(0x00162231)],
+                        stops: [0, .55],
+                      ),
                     ),
                   ),
-                ),
-                Positioned(
-                  top: 8,
-                  left: 8,
-                  child: _Badge(featured ? 'TOP PICK' : '${story.episodes} EP'),
-                ),
-              ],
+                  Positioned(
+                    top: 8,
+                    left: 8,
+                    child: _Badge(
+                      featured
+                          ? strings.discoverTopPick
+                          : strings.discoverEpisodeBadge(story.episodes),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          story.title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          '${story.genre} · ${story.episodes} episodes',
-          style: TextStyle(fontSize: 10, color: Palette(context).muted),
-        ),
-      ],
-    ),
-  );
+          const SizedBox(height: 8),
+          Text(
+            story.title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            strings.discoverEpisodeCount(story.genre, story.episodes),
+            style: TextStyle(fontSize: 10, color: Palette(context).muted),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class StoryTile extends StatelessWidget {
@@ -404,10 +489,12 @@ class StoryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = Palette(context);
+    final strings = AppLocalizations.of(context);
     final meta = TextStyle(color: palette.muted, fontSize: 11);
-    final progress = episode == null
-        ? 'Tap to start watching'
-        : 'Resume episode $episode';
+    final currentEpisode = episode;
+    final progress = currentEpisode == null
+        ? strings.discoverTapToWatch
+        : strings.discoverResumeEpisode(currentEpisode);
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(13),
       side: BorderSide(color: palette.line),
@@ -442,7 +529,7 @@ class StoryTile extends StatelessWidget {
                     ),
                     const SizedBox(height: 7),
                     Text(
-                      '${story.genre} · ${story.episodes} episodes',
+                      strings.discoverEpisodeCount(story.genre, story.episodes),
                       style: meta,
                     ),
                     const SizedBox(height: 7),
@@ -482,6 +569,7 @@ class SearchPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = Palette(context);
+    final strings = AppLocalizations.of(context);
     final normalizedQuery = query.text.trim().toLowerCase();
     final exploring = normalizedQuery.isEmpty;
     final terms = exploring
@@ -495,7 +583,7 @@ class SearchPage extends StatelessWidget {
     return PageBody(
       storageKey: 'search',
       children: [
-        TitleBar('Discover stories', onBack),
+        TitleBar(strings.searchTitle, onBack),
         TextField(
           controller: query,
           autofocus: true,
@@ -504,14 +592,14 @@ class SearchPage extends StatelessWidget {
           autocorrect: false,
           textInputAction: TextInputAction.search,
           decoration: InputDecoration(
-            labelText: 'Search titles or genres',
+            labelText: strings.searchTitleOrGenre,
             labelStyle: TextStyle(color: palette.muted),
             prefixIcon: const Icon(Icons.search_rounded, size: 20),
             prefixIconColor: palette.muted,
             suffixIcon: query.text.isEmpty
                 ? null
                 : IconButton(
-                    tooltip: 'Clear search',
+                    tooltip: strings.searchClear,
                     color: palette.muted,
                     icon: const Icon(Icons.close_rounded),
                     onPressed: () {
@@ -526,14 +614,16 @@ class SearchPage extends StatelessWidget {
           liveRegion: !exploring && matches.isNotEmpty,
           value: exploring || matches.isEmpty
               ? null
-              : '${matches.length} ${matches.length == 1 ? 'result' : 'results'}',
-          child: SectionTitle(exploring ? 'Explore' : 'Search results'),
+              : strings.searchResultCount(matches.length),
+          child: SectionTitle(
+            exploring ? strings.searchExplore : strings.searchResults,
+          ),
         ),
         if (matches.isEmpty && footer == null)
           Semantics(
             liveRegion: true,
             child: Text(
-              'No stories found. Try another search.',
+              strings.searchNoResults,
               style: TextStyle(fontSize: 13, color: palette.muted),
             ),
           ),

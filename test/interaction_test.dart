@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 // Keep using the SDK export for compatibility with Flutter 3.35–3.50.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:storyframe/app_language.dart';
 import 'package:storyframe/catalog.dart';
 import 'package:storyframe/library.dart';
 import 'package:storyframe/main.dart';
@@ -60,6 +63,118 @@ void main() {
     await tester.tap(target);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('defaults to English and keeps the chosen app language', (
+    tester,
+  ) async {
+    final dispatcher = tester.binding.platformDispatcher;
+    dispatcher.localesTestValue = const [Locale('es', 'MX')];
+    addTearDown(dispatcher.clearLocalesTestValue);
+    final homeLanguages = <AppLanguage>[];
+    final feedLanguages = <AppLanguage>[];
+    await start(
+      tester,
+      application: app(
+        library,
+        home: (_) async {
+          homeLanguages.add(library.language);
+          return page(stories);
+        },
+        feed: (_) async {
+          feedLanguages.add(library.language);
+          return page(stories);
+        },
+      ),
+    );
+    expect(find.text('Search'), findsOneWidget);
+    await tap(tester, find.text('Recommend'));
+    await tap(tester, find.text('Profile'));
+    await tap(tester, find.text('Dark appearance'));
+    await tap(tester, find.text('Language'));
+    await tap(tester, find.text('Español'));
+    expect(find.text('Idioma'), findsOneWidget);
+    await tap(tester, find.text('Descubrir'));
+    await tap(tester, find.text('Buscar'));
+    expect(find.text('Descubre historias'), findsOneWidget);
+    await tap(tester, find.text('Para ti'));
+    await tap(tester, find.text('Todos los episodios'));
+    await tap(tester, find.text('Todos los episodios'));
+    await tap(tester, find.bySemanticsLabel('Episodio 7, bloqueado'));
+    final unlock = find.text('Ver anuncio para desbloquear');
+    expect(unlock, findsOneWidget);
+    expect(Theme.of(tester.element(unlock)).brightness, Brightness.dark);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tap(tester, find.bySemanticsLabel('Volver'));
+
+    await tap(tester, find.text('Perfil'));
+    await tap(tester, find.text('Idioma'));
+    await tap(tester, find.text('Português (Brasil)'));
+    expect(find.text('Descobrir'), findsOneWidget);
+    await tap(tester, find.text('Para você'));
+    expect(find.text('Todos os episódios'), findsOneWidget);
+    expect(homeLanguages, AppLanguage.values);
+    expect(feedLanguages, AppLanguage.values);
+
+    await tester.pumpWidget(const SizedBox());
+    await preferences.reload();
+    final restored = Library(preferences);
+    await tester.pumpWidget(app(restored));
+    await tester.pumpAndSettle();
+    expect(find.text('Descobrir'), findsOneWidget);
+    expect(
+      Theme.of(tester.element(find.text('Buscar'))).brightness,
+      Brightness.dark,
+    );
+    await tester.pumpWidget(const SizedBox());
+    restored.dispose();
+  });
+
+  testWidgets('scrolling Discover requests the next page and can retry it', (
+    tester,
+  ) async {
+    final initial = [
+      for (var index = 0; index < 20; index++)
+        Story('first:$index', 'First page $index', 'Drama', 12, ''),
+    ];
+    const added = Story('next:0', 'New from page two', 'Drama', 12, '');
+    final offsets = <int>[];
+    final nextPage = Completer<CatalogPage>();
+    await start(
+      tester,
+      application: app(
+        library,
+        home: (offset) async {
+          offsets.add(offset);
+          if (offset == 0) return page(initial, hasMore: true);
+          if (offsets.length == 2) return nextPage.future;
+          return page([added], offset: offset);
+        },
+      ),
+    );
+    final list = find.byType(ListView);
+    expect(offsets, [0]);
+    await tester.drag(list, const Offset(0, -200));
+    await tester.pumpAndSettle();
+    expect(offsets, [0]);
+
+    await tester.drag(list, const Offset(0, -2300));
+    await tester.pump();
+    expect(offsets, [0, 20]);
+    await tester.drag(list, const Offset(0, -300));
+    await tester.pump();
+    expect(offsets, [0, 20]);
+
+    nextPage.completeError(Exception('offline'));
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('Try again'));
+    expect(offsets, [0, 20, 20]);
+    expect(find.text(added.title), findsOneWidget);
+    expect(find.text('Load more'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('reports visible tabs, detail, and episode sheets in order', (
     tester,
@@ -245,6 +360,90 @@ void main() {
     },
   );
 
+  testWidgets('detail displays the latest selection before its video loads', (
+    tester,
+  ) async {
+    final pending = <int, Completer<Uri>>{};
+    await start(
+      tester,
+      application: app(
+        library,
+        playback: (_, episode) =>
+            pending.putIfAbsent(episode, Completer<Uri>.new).future,
+      ),
+    );
+    await tap(tester, find.text('Start watching'));
+    await tap(tester, find.text('All episodes'));
+    expect(find.text('Current episode 1'), findsOneWidget);
+    await tap(tester, find.bySemanticsLabel('Episode 2'));
+    expect(find.text('EPISODE 02'), findsOneWidget);
+    expect(find.text('EPISODE 01'), findsNothing);
+    expect(pending.keys, [1, 2]);
+
+    await tap(tester, find.text('All episodes'));
+    expect(find.text('Current episode 2'), findsOneWidget);
+    await tap(tester, find.bySemanticsLabel('Episode 5'));
+    expect(pending.keys, [1, 2, 5]);
+    await tester.binding.setSurfaceSize(const Size(466, 410));
+    pending[1]!.completeError(const FormatException('Stale first request.'));
+    pending[2]!.completeError(const FormatException('Stale second request.'));
+    await tester.pumpAndSettle();
+    final current = find.text('EPISODE 05');
+    expect(current, findsOneWidget);
+    expect(tester.getRect(current).bottom, lessThan(145));
+    expect(find.text('Loading episode…'), findsOneWidget);
+    expect(find.text('Retry playback'), findsNothing);
+
+    await tap(tester, find.bySemanticsLabel('Episodes').first);
+    expect(find.text('Current episode 5'), findsOneWidget);
+    final selected = find.byWidgetPredicate(
+      (widget) =>
+          widget is Semantics &&
+          widget.properties.label == 'Episode 5' &&
+          widget.properties.selected == true,
+    );
+    expect(selected, findsOneWidget);
+    await tester.binding.handlePopRoute();
+    pending[5]!.completeError(const FormatException('No video in this test.'));
+    await tester.pumpAndSettle(const Duration(seconds: 3));
+    expect(current, findsOneWidget);
+    expect(find.text('Retry playback'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a late next-story response keeps a newer detail selection', (
+    tester,
+  ) async {
+    final nextPage = Completer<CatalogPage>();
+    final offsets = <int>[];
+    await start(
+      tester,
+      application: app(
+        library,
+        home: (offset) {
+          offsets.add(offset);
+          return offset == 0
+              ? Future.value(page([stories.first], hasMore: true))
+              : nextPage.future;
+        },
+      ),
+    );
+    await tap(tester, find.text('Start watching'));
+    await tester.tap(find.text('Next'));
+    await tester.pump();
+    expect(offsets, [0, 1]);
+    await tap(tester, find.text('All episodes'));
+    await tap(tester, find.bySemanticsLabel('Episode 2'));
+    expect(find.text('EPISODE 02'), findsOneWidget);
+
+    nextPage.complete(page([stories[1]], offset: 1));
+    await tester.pumpAndSettle(const Duration(seconds: 3));
+    expect(find.text('EPISODE 02'), findsOneWidget);
+    expect(find.text(stories[1].title), findsNothing);
+    expect(library.episodeFor(stories.first.id), 2);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('Watch loads video and pauses its player behind detail', (
     tester,
   ) async {
@@ -422,6 +621,104 @@ void main() {
     expect(reopened.saved, isEmpty);
     expect(reopened.history, ['remote-rain']);
     reopened.dispose();
+    await tester.pumpAndSettle(const Duration(seconds: 3));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('episode picker and ad prompt use the dark palette', (
+    tester,
+  ) async {
+    const surface = Color(0xff223246);
+    const text = Color(0xffedf1f2);
+    const muted = Color(0xffa9b6c6);
+    const accent = Color(0xffd8f15a);
+    const selectedText = Color(0xff111a2c);
+    const availableSurface = Color(0xff304052);
+    const lockedSurface = Color(0xff1b2939);
+    final storyId = stories.first.id;
+    final number = firstAdEpisode.toString().padLeft(2, '0');
+
+    Color? textColor(Finder label) {
+      final style = tester.widget<Text>(label).style;
+      return style?.color ??
+          DefaultTextStyle.of(tester.element(label)).style.color;
+    }
+
+    void expectSurface(Finder content) {
+      final material = find.ancestor(
+        of: content,
+        matching: find.byType(Material),
+      );
+      expect(tester.widget<Material>(material.first).color, surface);
+    }
+
+    void expectEpisodeColors(Finder cell, Color background, Color foreground) {
+      final material = find.descendant(
+        of: cell,
+        matching: find.byType(Material),
+      );
+      final label = find.descendant(of: cell, matching: find.byType(Text));
+      expect(tester.widget<Material>(material).color, background);
+      expect(textColor(label), foreground);
+    }
+
+    Finder episodeCell(String label) => find.byWidgetPredicate(
+      (widget) => widget is Semantics && widget.properties.label == label,
+    );
+
+    await start(tester);
+    await tap(tester, find.text('Profile'));
+    await tap(tester, find.text('Dark appearance'));
+    expect(library.dark, isTrue);
+    await tap(tester, find.text('Discover'));
+    await tap(tester, find.text('Start watching'));
+    await tap(tester, find.text('All episodes'));
+
+    final current = find.text('Current episode 1');
+    final selected = episodeCell('Episode 1');
+    final locked = episodeCell('Episode $firstAdEpisode, locked');
+    expectSurface(current);
+    expect(textColor(current), text);
+    expect(tester.widget<Semantics>(selected).properties.selected, isTrue);
+    expectEpisodeColors(selected, accent, selectedText);
+    expectEpisodeColors(episodeCell('Episode 2'), availableSurface, text);
+    expectEpisodeColors(locked, lockedSurface, muted);
+
+    await tap(tester, locked);
+    final title = find.text('Unlock episode $number');
+    final button = find.widgetWithText(FilledButton, 'Watch ad to unlock');
+    expectSurface(title);
+    expect(textColor(title), text);
+    expect(
+      tester.widget<FilledButton>(button).style?.backgroundColor?.resolve({}),
+      accent,
+    );
+
+    final ad = Completer<bool>();
+    showAd = () => ad.future;
+    await tester.tap(button);
+    await tester.pump();
+    final pending = find.text('Preparing ad…');
+    expectSurface(pending);
+    expect(textColor(pending), muted);
+    expect(library.unlockedFor(storyId), isEmpty);
+
+    ad.complete(false);
+    await tester.pumpAndSettle();
+    final error = find.text(
+      'Ad unavailable or closed before completion. Try again.',
+    );
+    expectSurface(error);
+    expect(textColor(error), Theme.of(tester.element(error)).colorScheme.error);
+    expect(button, findsOneWidget);
+    expect(library.episodeFor(storyId), 1);
+    expect(library.unlockedFor(storyId), isEmpty);
+
+    showAd = () async => true;
+    await tap(tester, button);
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('EPISODE $number'), findsOneWidget);
+    expect(library.unlockedFor(storyId), {firstAdEpisode});
     await tester.pumpAndSettle(const Duration(seconds: 3));
     await tester.pumpWidget(const SizedBox());
   });

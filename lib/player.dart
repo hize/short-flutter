@@ -8,17 +8,15 @@ import 'package:video_player/video_player.dart';
 
 import 'design.dart';
 import 'episode_video.dart';
+import 'l10n/app_localizations.dart';
 import 'rewarded_ads.dart';
 import 'story.dart';
 
 const _playerBackground = Color(0xFF111C2B);
-const _sheetMuted = Color(0xFF687883);
 const _selectBackground = Color(0xFF1C2938);
 const _playerColumnWidth = 520.0;
 const _headerControlSize = 44.0;
 const _playbackControlSize = 55.0;
-const _description =
-    'One unexpected moment changes everything. Discover the story, one episode at a time.';
 const _sheetShape = RoundedRectangleBorder(
   borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
 );
@@ -141,6 +139,10 @@ class _StoryPlayerState extends State<StoryPlayer> {
     if (_showingEpisodes) return;
     _showingEpisodes = true;
     _video.setCovered(true);
+    final story = widget.story;
+    final currentEpisode = widget.episode;
+    final unlockedEpisodes = Set<int>.unmodifiable(widget.unlocked);
+    final showRewardedAd = widget.showRewardedAd;
     var resume = true;
     try {
       final selection = await showModalBottomSheet<(int, bool)>(
@@ -148,23 +150,21 @@ class _StoryPlayerState extends State<StoryPlayer> {
         routeSettings: const RouteSettings(name: 'episodePicker'),
         isScrollControlled: true,
         useSafeArea: true,
-        barrierColor: const Color(0xA8111B28),
-        backgroundColor: Colors.white,
         shape: _sheetShape,
         constraints: const BoxConstraints(maxWidth: _playerColumnWidth),
         builder: (context) => LayoutBuilder(
           builder: (context, constraints) => ConstrainedBox(
             constraints: BoxConstraints(maxHeight: constraints.maxHeight * .75),
             child: _EpisodeSheet(
-              story: widget.story,
-              episode: widget.episode,
-              unlocked: widget.unlocked,
-              showRewardedAd: widget.showRewardedAd,
+              story: story,
+              episode: currentEpisode,
+              unlocked: unlockedEpisodes,
+              showRewardedAd: showRewardedAd,
             ),
           ),
         ),
       );
-      if (!mounted || selection == null) return;
+      if (!mounted || selection == null || widget.story.id != story.id) return;
       final (episode, unlocked) = selection;
       resume = episode == widget.episode;
       if (unlocked) {
@@ -182,6 +182,7 @@ class _StoryPlayerState extends State<StoryPlayer> {
     VideoPlayerController? controller,
     bool real,
     double buttonTop,
+    AppLocalizations strings,
   ) {
     Widget placeAtCenter(Widget child) => Padding(
       padding: EdgeInsets.only(top: buttonTop),
@@ -191,7 +192,9 @@ class _StoryPlayerState extends State<StoryPlayer> {
     if (!real) {
       return placeAtCenter(
         _RoundControl(
-          label: widget.playing ? 'Pause preview' : 'Play preview',
+          label: widget.playing
+              ? strings.playerPausePreview
+              : strings.playerPlayPreview,
           icon: widget.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
           onPressed: widget.onTogglePlayback,
           isPlayback: true,
@@ -204,7 +207,7 @@ class _StoryPlayerState extends State<StoryPlayer> {
         builder: (context, value, child) => value.isPlaying
             ? Semantics(
                 button: true,
-                label: 'Pause',
+                label: strings.playerPause,
                 onTap: _video.toggle,
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
@@ -215,7 +218,7 @@ class _StoryPlayerState extends State<StoryPlayer> {
               )
             : placeAtCenter(
                 _RoundControl(
-                  label: 'Play',
+                  label: strings.playerPlay,
                   icon: Icons.play_arrow_rounded,
                   onPressed: _video.toggle,
                   isPlayback: true,
@@ -228,7 +231,7 @@ class _StoryPlayerState extends State<StoryPlayer> {
         TextButton.icon(
           onPressed: _loadEpisode,
           icon: const Icon(Icons.replay_rounded),
-          label: const Text('Retry playback'),
+          label: Text(strings.playerRetryPlayback),
           style: TextButton.styleFrom(
             foregroundColor: Colors.white,
             backgroundColor: const Color(0xAA111C2B),
@@ -240,17 +243,17 @@ class _StoryPlayerState extends State<StoryPlayer> {
     return placeAtCenter(
       Semantics(
         liveRegion: true,
-        child: const DecoratedBox(
-          decoration: BoxDecoration(
+        child: DecoratedBox(
+          decoration: const BoxDecoration(
             color: Color(0xAA111C2B),
             borderRadius: BorderRadius.all(Radius.circular(24)),
           ),
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             child: Text(
-              'Loading episode…',
+              strings.playerLoadingEpisode,
               textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.white, fontSize: 13),
+              style: const TextStyle(color: Colors.white, fontSize: 13),
             ),
           ),
         ),
@@ -260,6 +263,7 @@ class _StoryPlayerState extends State<StoryPlayer> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context);
     final detail = widget.onBack != null;
     final real = _canLoadVideo(widget);
     final controller = _video.controller;
@@ -278,6 +282,14 @@ class _StoryPlayerState extends State<StoryPlayer> {
           final gutter = math.max(0.0, (safeWidth - _playerColumnWidth) / 2);
           final containArtwork =
               safeWidth >= wideLayoutWidth || safeWidth > previewHeight;
+          final textScaler = MediaQuery.textScalerOf(context);
+          final headerTextHeight = textScaler.scale(16) * 1.12;
+          final headerHeight = math.max(
+            _headerControlSize,
+            detail
+                ? headerTextHeight + textScaler.scale(9) * 1.1 + 14
+                : headerTextHeight,
+          );
           final top = math.max(
             insets.top + 8,
             math.min(previewHeight * .16, math.max(59.0, insets.top + 14)),
@@ -286,13 +298,13 @@ class _StoryPlayerState extends State<StoryPlayer> {
             0.0,
             previewHeight -
                 top -
-                _headerControlSize -
+                headerHeight -
                 _playbackControlSize -
                 infoBottom,
           );
           final sideWidth = math.min(
             safeWidth * .33,
-            math.max(54.0, MediaQuery.textScalerOf(context).scale(10) * 4.8),
+            math.max(54.0, textScaler.scale(10) * 4.8),
           );
           final compact = footerHeight < 210;
           final actions = _PlayerActions(
@@ -304,8 +316,9 @@ class _StoryPlayerState extends State<StoryPlayer> {
           );
           final info = _StoryInfo(
             title: widget.story.title,
-            description: widget.story.description ?? _description,
-            episode: widget.episode,
+            description:
+                widget.story.description ?? strings.playerFallbackDescription,
+            episode: detail ? null : widget.episode,
             onEpisodes: _episodeAction,
             showEpisodeButton: !compact,
           );
@@ -334,7 +347,10 @@ class _StoryPlayerState extends State<StoryPlayer> {
                         ? Center(
                             child: AspectRatio(
                               aspectRatio: controller.value.aspectRatio,
-                              child: VideoPlayer(controller),
+                              child: VideoPlayer(
+                                controller,
+                                key: ObjectKey(controller),
+                              ),
                             ),
                           )
                         : StoryCover(
@@ -376,12 +392,12 @@ class _StoryPlayerState extends State<StoryPlayer> {
                       Padding(
                         padding: EdgeInsets.fromLTRB(19, top, 19, 0),
                         child: SizedBox(
-                          height: _headerControlSize,
+                          height: headerHeight,
                           child: Row(
                             children: [
                               if (detail)
                                 _RoundControl(
-                                  label: 'Back',
+                                  label: strings.playerBack,
                                   icon: Icons.chevron_left_rounded,
                                   onPressed: widget.onBack!,
                                 )
@@ -389,21 +405,36 @@ class _StoryPlayerState extends State<StoryPlayer> {
                                 const SizedBox.square(
                                   dimension: _headerControlSize,
                                 ),
-                              const Expanded(
-                                child: Text(
-                                  'NOW PLAYING',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w800,
-                                  ),
+                              Expanded(
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      strings.playerNowPlaying,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 16,
+                                        height: 1.12,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    if (detail) ...[
+                                      const SizedBox(height: 4),
+                                      Flexible(
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: _EpisodeBadge(widget.episode),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
                                 ),
                               ),
                               _RoundControl(
-                                label: 'Episodes',
+                                label: strings.playerEpisodes,
                                 icon: Icons.list_rounded,
                                 onPressed: _episodeAction,
                               ),
@@ -415,7 +446,7 @@ class _StoryPlayerState extends State<StoryPlayer> {
                         child: LayoutBuilder(
                           builder: (context, space) {
                             final buttonTop =
-                                (fullHeight * .43 - top - _headerControlSize)
+                                (fullHeight * .43 - top - headerHeight)
                                     .clamp(
                                       0.0,
                                       math.max(
@@ -428,6 +459,7 @@ class _StoryPlayerState extends State<StoryPlayer> {
                               controller,
                               real,
                               buttonTop,
+                              strings,
                             );
                           },
                         ),
@@ -514,21 +546,26 @@ class _PlaybackProgress extends StatelessWidget {
   final bool preview;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: preview ? 'Preview progress' : 'Playback progress',
-    value: '${(value * 100).round()}%',
-    child: ColoredBox(
-      color: const Color(0x55FFFFFF),
-      child: SizedBox(
-        height: 3,
-        child: FractionallySizedBox(
-          alignment: Alignment.centerLeft,
-          widthFactor: value,
-          child: const ColoredBox(color: lime),
+  Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context);
+    return Semantics(
+      label: preview
+          ? strings.playerPreviewProgress
+          : strings.playerPlaybackProgress,
+      value: strings.playerProgressPercent((value * 100).round()),
+      child: ColoredBox(
+        color: const Color(0x55FFFFFF),
+        child: SizedBox(
+          height: 3,
+          child: FractionallySizedBox(
+            alignment: Alignment.centerLeft,
+            widthFactor: value,
+            child: const ColoredBox(color: lime),
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _RoundControl extends StatelessWidget {
@@ -604,20 +641,21 @@ class _PlayerActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context);
     final controls = [
       _SideControl(
-        label: 'My list',
+        label: strings.playerMyList,
         icon: saved ? Icons.favorite_rounded : Icons.favorite_border_rounded,
         selected: saved,
         onPressed: onSaved,
       ),
       _SideControl(
-        label: 'Episodes',
+        label: strings.playerEpisodes,
         icon: Icons.grid_on_rounded,
         onPressed: onEpisodes,
       ),
       _SideControl(
-        label: 'Next',
+        label: strings.playerNext,
         icon: Icons.swap_vert_rounded,
         onPressed: onNext,
       ),
@@ -693,36 +731,21 @@ class _StoryInfo extends StatelessWidget {
 
   final String title;
   final String description;
-  final int episode;
+  final int? episode;
   final VoidCallback onEpisodes;
   final bool showEpisodeButton;
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: lime,
-            borderRadius: BorderRadius.circular(4),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
-            child: Text(
-              'EPISODE ${_episodeNumber(episode)}',
-              style: const TextStyle(
-                color: Color(0xFF202B25),
-                fontSize: 9,
-                fontWeight: FontWeight.w900,
-                letterSpacing: .72,
-                height: 1.1,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 9),
+        if (episode case final number?) ...[
+          _EpisodeBadge(number),
+          const SizedBox(height: 9),
+        ],
         Text(
           title,
           maxLines: 2,
@@ -748,11 +771,41 @@ class _StoryInfo extends StatelessWidget {
         ),
         if (showEpisodeButton) ...[
           const SizedBox(height: 12),
-          PrimaryButton('All episodes', onEpisodes),
+          PrimaryButton(strings.playerAllEpisodes, onEpisodes),
         ],
       ],
     );
   }
+}
+
+class _EpisodeBadge extends StatelessWidget {
+  const _EpisodeBadge(this.episode);
+
+  final int episode;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: lime,
+      borderRadius: BorderRadius.circular(4),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+      child: Text(
+        AppLocalizations.of(
+          context,
+        ).playerEpisodeBadge(_episodeNumber(episode)),
+        maxLines: 1,
+        style: const TextStyle(
+          color: Color(0xFF202B25),
+          fontSize: 9,
+          fontWeight: FontWeight.w900,
+          letterSpacing: .72,
+          height: 1.1,
+        ),
+      ),
+    ),
+  );
 }
 
 class _EpisodeSheet extends StatelessWidget {
@@ -772,6 +825,7 @@ class _EpisodeSheet extends StatelessWidget {
       number >= firstAdEpisode && !unlocked.contains(number);
 
   Future<void> _selectEpisode(BuildContext context, int number) async {
+    if (ModalRoute.of(context)?.isCurrent != true) return;
     if (!_isLocked(number)) {
       Navigator.of(context).pop((number, false));
       return;
@@ -785,19 +839,31 @@ class _EpisodeSheet extends StatelessWidget {
       constraints: const BoxConstraints(maxWidth: _playerColumnWidth),
       enableDrag: false,
       useSafeArea: true,
-      barrierColor: const Color(0xA8111B28),
-      backgroundColor: Colors.white,
       shape: _sheetShape,
       builder: (context) =>
           _UnlockSheet(episode: number, showRewardedAd: showRewardedAd),
     );
-    if (context.mounted && didUnlock == true) {
+    if (context.mounted &&
+        didUnlock == true &&
+        ModalRoute.of(context)?.isCurrent == true) {
       Navigator.of(context).pop((number, true));
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context);
+    final palette = Palette(context);
+    final bodyStyle = _sheetBodyStyle(palette);
+    final selectedBackground = palette.dark
+        ? palette.accent
+        : _selectBackground;
+    final selectedText = palette.dark ? ink : Colors.white;
+    final availableBackground = palette.dark
+        ? palette.control
+        : const Color(0xfff1f3ef);
+    final lockedBackground = palette.dark ? night : availableBackground;
+
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
@@ -806,11 +872,22 @@ class _EpisodeSheet extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const _SheetHeading(title: 'Episodes', eyebrow: 'YOUR STORY'),
+            _SheetHeading(
+              title: strings.playerEpisodes,
+              eyebrow: strings.playerYourStory,
+            ),
             const SizedBox(height: 12),
             Text(
-              '${story.title} · ${story.episodes} episodes',
-              style: _sheetBodyStyle,
+              strings.playerEpisodeSummary(story.title, story.episodes),
+              style: bodyStyle,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              strings.playerCurrentEpisode(episode),
+              style: bodyStyle.copyWith(
+                color: palette.text,
+                fontWeight: FontWeight.w700,
+              ),
             ),
             const SizedBox(height: 20),
             LayoutBuilder(
@@ -835,15 +912,19 @@ class _EpisodeSheet extends StatelessWidget {
                     final current = number == episode;
                     final locked = _isLocked(number);
                     return Semantics(
-                      label: 'Episode $number${locked ? ', locked' : ''}',
+                      label: locked
+                          ? strings.playerLockedEpisodeCell(number)
+                          : strings.playerEpisodeCell(number),
                       button: true,
                       selected: current,
                       excludeSemantics: true,
                       onTap: () => _selectEpisode(context, number),
                       child: Material(
                         color: current
-                            ? _selectBackground
-                            : const Color(0xFFF1F3EF),
+                            ? selectedBackground
+                            : locked
+                            ? lockedBackground
+                            : availableBackground,
                         borderRadius: BorderRadius.circular(8),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(8),
@@ -856,10 +937,10 @@ class _EpisodeSheet extends StatelessWidget {
                                 maxLines: 1,
                                 style: TextStyle(
                                   color: current
-                                      ? Colors.white
+                                      ? selectedText
                                       : locked
-                                      ? const Color(0xFF788481)
-                                      : const Color(0xFF53606A),
+                                      ? palette.muted
+                                      : palette.text,
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -874,10 +955,9 @@ class _EpisodeSheet extends StatelessWidget {
               },
             ),
             const SizedBox(height: 20),
-            const Text(
-              'Episodes 1–${firstAdEpisode - 1} are free. '
-              'Watch an ad to unlock each episode from $firstAdEpisode onward.',
-              style: _sheetBodyStyle,
+            Text(
+              strings.playerFreeEpisodes(firstAdEpisode - 1, firstAdEpisode),
+              style: bodyStyle,
             ),
           ],
         ),
@@ -886,11 +966,8 @@ class _EpisodeSheet extends StatelessWidget {
   }
 }
 
-const _sheetBodyStyle = TextStyle(
-  color: _sheetMuted,
-  fontSize: 12,
-  height: 1.35,
-);
+TextStyle _sheetBodyStyle(Palette palette) =>
+    TextStyle(color: palette.muted, fontSize: 12, height: 1.35);
 
 class _SheetHeading extends StatelessWidget {
   const _SheetHeading({
@@ -912,15 +989,15 @@ class _SheetHeading extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (eyebrow != null) ...[
-                Kicker(eyebrow!, color: olive),
+                Kicker(eyebrow!),
                 const SizedBox(height: 2),
               ],
               Semantics(
                 header: true,
                 child: Text(
                   title,
-                  style: const TextStyle(
-                    color: ink,
+                  style: TextStyle(
+                    color: Palette(context).text,
                     fontSize: 21,
                     fontWeight: FontWeight.w700,
                     letterSpacing: -.84,
@@ -934,7 +1011,7 @@ class _SheetHeading extends StatelessWidget {
         if (showClose)
           RoundButton(
             Icons.close_rounded,
-            'Close',
+            AppLocalizations.of(context).playerClose,
             () => Navigator.of(context).pop(),
           ),
       ],
@@ -981,51 +1058,54 @@ class _UnlockSheetState extends State<_UnlockSheet> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_showing,
-    child: SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 22, 20, 36),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _SheetHeading(
-              title: 'Unlock episode ${_episodeNumber(widget.episode)}',
-              showClose: !_showing,
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'Watch a short ad to unlock this episode and continue the story.',
-              style: _sheetBodyStyle,
-            ),
-            const SizedBox(height: 10),
-            if (_showing)
-              Semantics(
-                liveRegion: true,
-                child: const Text('Preparing ad…', style: _sheetBodyStyle),
-              )
-            else
-              PrimaryButton(
-                'Watch ad to unlock',
-                _watchAd,
-                icon: Icons.play_arrow_rounded,
-                wide: true,
-              ),
-            if (_failed) ...[
-              const SizedBox(height: 12),
-              Semantics(
-                liveRegion: true,
-                child: const Text(
-                  'Ad unavailable or closed before completion. Try again.',
-                  style: _sheetBodyStyle,
+  Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context);
+    final bodyStyle = _sheetBodyStyle(Palette(context));
+    final errorStyle = bodyStyle.copyWith(
+      color: Theme.of(context).colorScheme.error,
+    );
+    return PopScope(
+      canPop: !_showing,
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 22, 20, 36),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _SheetHeading(
+                title: strings.playerUnlockEpisode(
+                  _episodeNumber(widget.episode),
                 ),
+                showClose: !_showing,
               ),
+              const SizedBox(height: 12),
+              Text(strings.playerUnlockDescription, style: bodyStyle),
+              const SizedBox(height: 10),
+              if (_showing)
+                Semantics(
+                  liveRegion: true,
+                  child: Text(strings.playerPreparingAd, style: bodyStyle),
+                )
+              else
+                PrimaryButton(
+                  strings.playerWatchAdToUnlock,
+                  _watchAd,
+                  icon: Icons.play_arrow_rounded,
+                  wide: true,
+                ),
+              if (_failed) ...[
+                const SizedBox(height: 12),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(strings.playerAdUnavailable, style: errorStyle),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

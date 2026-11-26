@@ -7,6 +7,8 @@ import 'dart:ui';
 import 'package:pointycastle/export.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_language.dart';
+
 const ndpEnabled = bool.fromEnvironment(
   'STORYFRAME_ENABLE_NDP',
   defaultValue: true,
@@ -35,9 +37,11 @@ class NdpHttpException extends HttpException {
 }
 
 class NdpClient {
-  NdpClient(this._preferences);
+  NdpClient(this._preferences, {AppLanguage Function()? selectedLanguage})
+    : _selectedLanguage = selectedLanguage;
 
   final SharedPreferences _preferences;
+  final AppLanguage Function()? _selectedLanguage;
   final _random = Random.secure();
   late final Future<String> _installationId = _loadInstallationId();
 
@@ -48,10 +52,11 @@ class NdpClient {
     if (!path.startsWith('/') || path.startsWith('//')) {
       throw ArgumentError.value(path, 'path', 'Use an absolute API path.');
     }
+    final language = _selectedLanguage?.call() ?? AppLanguage.english;
     final uuid = await _installationId;
     final iv = _sessionIv();
     final cipher = _NdpCipher(uuid, iv);
-    final metadata = jsonEncode(_metadata(uuid));
+    final metadata = jsonEncode(_metadata(uuid, language));
     final original = Uri.https(_host, path, query.isEmpty ? null : query);
     final route = original.hasQuery
         ? '${original.path}?${Uri.decodeQueryComponent(original.query)}'
@@ -79,6 +84,7 @@ class NdpClient {
 
   Future<void> report(List<Map<String, Object?>> events) async {
     if (events.isEmpty) return;
+    final language = _selectedLanguage?.call() ?? AppLanguage.english;
     final uuid = await _installationId;
 
     // The report endpoint gunzips first, then decrypts using its own IV.
@@ -88,7 +94,7 @@ class NdpClient {
     );
     final iv = ndpEnabled ? _sessionIv() : _reportBodyIv;
     final cipher = _NdpCipher(uuid, iv);
-    final metadata = jsonEncode(_metadata(uuid));
+    final metadata = jsonEncode(_metadata(uuid, language));
     final uri = ndpEnabled
         ? Uri.parse('https://$_host/${cipher.encodeForUrl(_reportPath)}')
         : Uri.https(_host, _reportPath);
@@ -152,8 +158,10 @@ class NdpClient {
     return utf8.decoder.bind(response).join();
   }
 
-  Map<String, String> _metadata(String uuid) {
-    final locale = PlatformDispatcher.instance.locale;
+  Map<String, String> _metadata(String uuid, AppLanguage language) {
+    final region =
+        language.locale.countryCode ??
+        PlatformDispatcher.instance.locale.countryCode;
     final osVersion = RegExp(
       r'\d+(?:\.\d+)*',
     ).firstMatch(Platform.operatingSystemVersion)?.group(0);
@@ -164,8 +172,8 @@ class NdpClient {
       'os': Platform.operatingSystem,
       'os-ver': osVersion ?? '',
       'channel': Platform.isIOS ? 'apple' : 'google',
-      'language': locale.languageCode.toLowerCase(),
-      'sub': locale.countryCode?.toLowerCase() ?? '',
+      'language': language.code,
+      'sub': region?.toLowerCase() ?? '',
     };
   }
 
