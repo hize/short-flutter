@@ -292,6 +292,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get profileLanguage => 'Language';
 
   @override
+  String get profileRewards => 'Rewards';
+
+  @override
+  String get webPageLoadFailed =>
+      'Could not load the page. Check your connection and try again.';
+
+  @override
   String get profileClearCache => 'Clear cache';
 
   @override

@@ -197,6 +197,8 @@
   "profileOn": "On",
   "profileOff": "Off",
   "profileLanguage": "Language",
+  "profileRewards": "Rewards",
+  "webPageLoadFailed": "Could not load the page. Check your connection and try again.",
   "profileClearCache": "Clear cache",
   "profileCacheSize": "24 MB",
   "profileCacheCleared": "Cache cleared · preview",

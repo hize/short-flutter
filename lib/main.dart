@@ -20,6 +20,7 @@ import 'player.dart';
 import 'profile.dart';
 import 'reporting.dart';
 import 'rewarded_ads.dart';
+import 'rewards_web_dialog.dart';
 import 'story.dart';
 
 typedef EpisodeUrlLoader = Future<Uri> Function(Story story, int episode);
@@ -44,6 +45,7 @@ Future<void> main() async {
       showRewardedAd: ads.show,
       loadPlaybackUrl: catalog.episodeUrl,
       reporting: reporting,
+      redeemRewards: ndp.redeemRewards,
     ),
   );
 }
@@ -57,6 +59,7 @@ class Storyframe extends StatefulWidget {
     required this.showRewardedAd,
     this.loadPlaybackUrl,
     this.reporting,
+    this.redeemRewards,
   });
 
   final Library library;
@@ -65,6 +68,7 @@ class Storyframe extends StatefulWidget {
   final ShowRewardedAd showRewardedAd;
   final EpisodeUrlLoader? loadPlaybackUrl;
   final AppReporting? reporting;
+  final RedeemRewards? redeemRewards;
 
   @override
   State<Storyframe> createState() => _StoryframeState();
@@ -125,6 +129,7 @@ class _StoryframeState extends State<Storyframe> {
         showRewardedAd: widget.showRewardedAd,
         loadPlaybackUrl: widget.loadPlaybackUrl,
         reportingNavigation: _reportingNavigation,
+        redeemRewards: widget.redeemRewards,
       ),
       builder: (context, child) {
         final message = widget.library.message;
@@ -278,6 +283,7 @@ class _Shell extends StatefulWidget {
     required this.showRewardedAd,
     this.loadPlaybackUrl,
     this.reportingNavigation,
+    this.redeemRewards,
   });
   final Library library;
   final AppLanguage language;
@@ -286,6 +292,7 @@ class _Shell extends StatefulWidget {
   final ShowRewardedAd showRewardedAd;
   final EpisodeUrlLoader? loadPlaybackUrl;
   final _ReportingNavigation? reportingNavigation;
+  final RedeemRewards? redeemRewards;
 
   @override
   State<_Shell> createState() => _ShellState();
@@ -578,7 +585,16 @@ class _ShellState extends State<_Shell> {
         footer: _catalogFooter(_home, moreLabel: strings.catalogSearchMore),
       );
     } else if (_tab == _Tab.profile) {
-      body = Profile(library: library, onPage: _showProfilePage);
+      final redeemRewards = widget.redeemRewards;
+      body = Profile(
+        library: library,
+        onPage: _showProfilePage,
+        onRewards: redeemRewards == null
+            ? null
+            : () async {
+                await showRewardsWebDialog(context, submit: redeemRewards);
+              },
+      );
     } else {
       final recent = library.mostRecent;
       body = DiscoverPage(

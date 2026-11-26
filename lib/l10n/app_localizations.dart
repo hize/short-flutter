@@ -581,6 +581,18 @@ abstract class AppLocalizations {
   /// **'Language'**
   String get profileLanguage;
 
+  /// No description provided for @profileRewards.
+  ///
+  /// In en, this message translates to:
+  /// **'Rewards'**
+  String get profileRewards;
+
+  /// No description provided for @webPageLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the page. Check your connection and try again.'**
+  String get webPageLoadFailed;
+
   /// No description provided for @profileClearCache.
   ///
   /// In en, this message translates to:

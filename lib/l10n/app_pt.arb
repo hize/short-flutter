@@ -80,6 +80,8 @@
   "profileOn": "Ativado",
   "profileOff": "Desativado",
   "profileLanguage": "Idioma",
+  "profileRewards": "Recompensas",
+  "webPageLoadFailed": "Não foi possível carregar a página. Verifique sua conexão e tente novamente.",
   "profileClearCache": "Limpar cache",
   "profileCacheSize": "24 MB",
   "profileCacheCleared": "Cache limpo · prévia",

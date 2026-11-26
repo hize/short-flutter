@@ -312,6 +312,13 @@ class AppLocalizationsPt extends AppLocalizations {
   String get profileLanguage => 'Idioma';
 
   @override
+  String get profileRewards => 'Recompensas';
+
+  @override
+  String get webPageLoadFailed =>
+      'Não foi possível carregar a página. Verifique sua conexão e tente novamente.';
+
+  @override
   String get profileClearCache => 'Limpar cache';
 
   @override

@@ -26,6 +26,16 @@ const _encryptedEvents =
     '/tJnSC+EI5nQ9xPIaNUnsClzXlHautcdcJxQ/xg7fXPvssCjRWD+vefbo3gfy3szrw'
     'JPAvU5dNYzf2sEJ31WajREzo6qhM6fpb4MtEMpZ+cvgMDeKT1/85krbv7fJtVupIv'
     'De3SkTKSlj/nFYRcn5Iu4pCIoFSKzMQB2GjjtJRBucWJj06dtXg';
+const _rewardsPayload = {
+  'type': 'diamond',
+  'method': 'DANA',
+  'name': 'Test Wallet',
+  'document_id': '0000000000',
+  'account': '0000000000',
+  'account_type': 'DANA',
+  'amount': '200',
+  'privilege': 'new_user',
+};
 
 void main() {
   late SharedPreferences preferences;
@@ -119,6 +129,81 @@ void main() {
       );
     },
   );
+
+  test('reward redemption sends JSON with the session IV', () async {
+    const serverResponse = {
+      'data': {'error': 1, 'message': 'Test rejection'},
+    };
+    final request = _ReportRequest((headers) {
+      final response = jsonEncode(serverResponse);
+      final body = ndpEnabled
+          ? base64
+                .encode(
+                  _crypt(
+                    utf8.encode(response),
+                    headers['x-vi-session']!,
+                    encrypt: true,
+                  ),
+                )
+                .replaceAll('=', '')
+          : response;
+      return _ReportResponse(200, body);
+    });
+    final client = _ReportClient(request);
+    final response = await HttpOverrides.runZoned(
+      () => NdpClient(preferences).redeemRewards(_rewardsPayload),
+      createHttpClient: (_) => client,
+    );
+
+    final headers = request.headers.values;
+    final iv = headers['x-vi-session']!;
+    final uri = client.uri;
+    final body = utf8.decode(request.body);
+    expect(response, serverResponse);
+    expect(uri.scheme, 'https');
+    expect(uri.host, 'api.dramaspots.com');
+    expect(uri.hasQuery, isFalse);
+    expect(
+      ndpEnabled ? _decrypt(uri.pathSegments.single, iv) : uri.path,
+      '/overseas/users/money/withdraw-v8/public',
+    );
+    expect(jsonDecode(ndpEnabled ? _decrypt(body, iv) : body), _rewardsPayload);
+    expect(headers['ndp'], ndpEnabled ? '1' : isNull);
+    expect(headers['content-type'], 'application/json; charset=utf-8');
+    expect(headers['x-vi-body'], isNull);
+    final session = Uri.decodeComponent(headers['cookie']!.substring(8));
+    expect(_decrypt(session, iv), headers['x-mygold-trace']);
+    expect(jsonDecode(headers['x-mygold-trace']!)['uuid2'], _uuid);
+    expect(request.followRedirects, isFalse);
+    expect(request.contentLength, request.body.length);
+    expect(client.closed, isTrue);
+  });
+
+  test(
+    'reward redemption surfaces an HTTP redirect without retrying',
+    () async {
+      final request = _ReportRequest((_) => _ReportResponse(307, ''));
+      final client = _ReportClient(request);
+      final call = HttpOverrides.runZoned(
+        () => NdpClient(preferences).redeemRewards(_rewardsPayload),
+        createHttpClient: (_) => client,
+      );
+
+      await expectLater(
+        call,
+        throwsA(
+          isA<NdpHttpException>().having(
+            (error) => error.statusCode,
+            'status',
+            307,
+          ),
+        ),
+      );
+      expect(request.followRedirects, isFalse);
+      expect(client.postCount, 1);
+      expect(client.closed, isTrue);
+    },
+  );
 }
 
 String _decrypt(String text, String iv) => utf8.decode(
@@ -150,12 +235,14 @@ class _ReportClient extends Fake implements HttpClient {
   final _ReportRequest request;
   late Uri uri;
   bool closed = false;
+  int postCount = 0;
 
   @override
   Duration? connectionTimeout;
 
   @override
   Future<HttpClientRequest> postUrl(Uri url) async {
+    postCount++;
     uri = url;
     return request;
   }

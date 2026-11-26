@@ -1,13 +1,16 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 // Keep using the SDK export for compatibility with Flutter 3.35–3.50.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:storyframe/app_language.dart';
 import 'package:storyframe/catalog.dart';
+import 'package:storyframe/l10n/app_localizations.dart';
 import 'package:storyframe/library.dart';
 import 'package:storyframe/main.dart';
 import 'package:storyframe/player.dart';
@@ -130,6 +133,80 @@ void main() {
     );
     await tester.pumpWidget(const SizedBox());
     restored.dispose();
+  });
+
+  testWidgets('Profile values and chevrons stay right aligned across locales', (
+    tester,
+  ) async {
+    final dispatcher = tester.platformDispatcher;
+    addTearDown(dispatcher.clearTextScaleFactorTestValue);
+    await start(tester);
+    await tap(tester, find.text('Profile'));
+
+    Rect chevronFor(String label) {
+      final row = find
+          .ancestor(of: find.text(label), matching: find.byType(Row))
+          .first;
+      return tester.getRect(
+        find.descendant(of: row, matching: find.byIcon(Icons.chevron_right)),
+      );
+    }
+
+    double paintedRightEdge(String value) {
+      final paragraph = tester.renderObject<RenderParagraph>(find.text(value));
+      final boxes = RegExp(r'\S+')
+          .allMatches(value)
+          .expand(
+            (word) => paragraph.getBoxesForSelection(
+              TextSelection(baseOffset: word.start, extentOffset: word.end),
+            ),
+          );
+      return boxes
+          .map((box) => paragraph.localToGlobal(Offset(box.right, box.top)).dx)
+          .reduce(math.max);
+    }
+
+    for (final (width, scale) in [(390.0, 1.0), (320.0, 2.0)]) {
+      await tester.binding.setSurfaceSize(Size(width, 844));
+      dispatcher.textScaleFactorTestValue = scale;
+      if (scale > 1) library.toggleTheme();
+
+      for (final language in AppLanguage.values) {
+        library.setLanguage(language);
+        await tester.pumpAndSettle();
+        final strings = AppLocalizations.of(
+          tester.element(find.byType(Profile)),
+        );
+        final reference = chevronFor(strings.profileMyList);
+        final valueEdge = paintedRightEdge(language.nativeName);
+        final rows = [
+          (strings.profileLanguage, language.nativeName),
+          (
+            strings.profileDarkAppearance,
+            library.dark ? strings.profileOn : strings.profileOff,
+          ),
+          (strings.profileClearCache, strings.profileCacheSize),
+        ];
+
+        for (final (label, value) in rows) {
+          final layout =
+              '$label, ${language.code}, ${width.round()} pt at $scale×';
+          expect(
+            chevronFor(label).right,
+            closeTo(reference.right, 0.1),
+            reason: layout,
+          );
+          expect(
+            paintedRightEdge(value),
+            closeTo(valueEdge, 1),
+            reason: layout,
+          );
+        }
+        expect(valueEdge, lessThan(reference.left));
+        expect(tester.takeException(), isNull);
+      }
+    }
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('scrolling Discover requests the next page and can retry it', (

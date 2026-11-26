@@ -21,6 +21,7 @@ const _timeout = Duration(seconds: 12);
 const _reportTimeout = Duration(seconds: 15);
 const _reportPath = '/reports/v3/public';
 const _reportBodyIv = '12345678';
+const _redeemRewardsPath = '/overseas/users/money/withdraw-v8/public';
 const _idPreference = 'ndp_installation_id';
 const _ivAlphabet =
     'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -82,6 +83,48 @@ class NdpClient {
     }
   }
 
+  Future<Map<String, dynamic>> redeemRewards(
+    Map<String, Object?> payload,
+  ) async {
+    final json = jsonEncode(payload);
+    final language = _selectedLanguage?.call() ?? AppLanguage.english;
+    final uuid = await _installationId;
+    final iv = _sessionIv();
+    final cipher = _NdpCipher(uuid, iv);
+    final metadata = jsonEncode(_metadata(uuid, language));
+    final uri = ndpEnabled
+        ? Uri.parse('https://$_host/${cipher.encodeForUrl(_redeemRewardsPath)}')
+        : Uri.https(_host, _redeemRewardsPath);
+    final body = utf8.encode(ndpEnabled ? cipher.encrypt(json) : json);
+    final client = HttpClient()..connectionTimeout = _timeout;
+
+    try {
+      final response = await _request(
+        client,
+        uri,
+        metadata,
+        cipher.encodeForUrl(metadata),
+        iv,
+        body: body,
+      ).timeout(_timeout);
+      try {
+        final decoded = jsonDecode(
+          ndpEnabled ? cipher.decrypt(response) : response,
+        );
+        if (decoded is Map<String, dynamic>) return decoded;
+      } on FormatException {
+        // Keep malformed response data out of error messages.
+      } on ArgumentError {
+        // An invalid encrypted response can also fail block decryption.
+      }
+      throw const FormatException(
+        'Expected a JSON object from the rewards API.',
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   Future<void> report(List<Map<String, Object?>> events) async {
     if (events.isEmpty) return;
     final language = _selectedLanguage?.call() ?? AppLanguage.english;
@@ -107,7 +150,9 @@ class NdpClient {
         metadata,
         cipher.encodeForUrl(metadata),
         iv,
-        reportBody: body,
+        body: body,
+        contentType: 'application/octet-stream; charset=utf-8',
+        bodyIv: _reportBodyIv,
       ).timeout(_reportTimeout);
       if (ndpEnabled && response.trim().isNotEmpty) cipher.decrypt(response);
     } finally {
@@ -126,9 +171,11 @@ class NdpClient {
     String metadata,
     String session,
     String iv, {
-    List<int>? reportBody,
+    List<int>? body,
+    String contentType = 'application/json; charset=utf-8',
+    String? bodyIv,
   }) async {
-    final request = reportBody == null
+    final request = body == null
         ? await client.getUrl(uri)
         : await client.postUrl(uri);
     request.followRedirects = false;
@@ -137,19 +184,15 @@ class NdpClient {
       ..set('x-mygold-trace', metadata)
       ..set('x-vi-session', iv);
     if (ndpEnabled) request.headers.set('ndp', '1');
-    if (reportBody != null) {
-      request.headers
-        ..set(
-          HttpHeaders.contentTypeHeader,
-          'application/octet-stream; charset=utf-8',
-        )
-        ..set('x-vi-body', _reportBodyIv);
-      request.contentLength = reportBody.length;
-      request.add(reportBody);
+    if (body != null) {
+      request.headers.set(HttpHeaders.contentTypeHeader, contentType);
+      if (bodyIv != null) request.headers.set('x-vi-body', bodyIv);
+      request.contentLength = body.length;
+      request.add(body);
     }
     final response = await request.close();
     final status = response.statusCode;
-    final succeeded = reportBody == null
+    final succeeded = body == null
         ? status == HttpStatus.ok
         : status >= 200 && status < 300;
     if (!succeeded) {
