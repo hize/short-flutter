@@ -1,4 +1,4 @@
-package com.tiger.hwduanju
+package com.shortflick.playlets
 
 import com.secmtp.sdk.core.api.ATCustomContentInfo
 import com.secmtp.sdk.core.api.ATSDKGlobalSetting
@@ -14,7 +14,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         lifecycleChannel = MethodChannel(messenger, "shortflick/lifecycle")
-        adMixChannel = MethodChannel(messenger, "com.tiger.hwduanju/topon_mix").apply {
+        adMixChannel = MethodChannel(messenger, "com.shortflick.playlets/topon_mix").apply {
             setMethodCallHandler { call, result ->
                 if (call.method != "pickWinner") {
                     result.notImplemented()

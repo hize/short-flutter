@@ -27,7 +27,7 @@ import UIKit
       binaryMessenger: messenger
     )
     let adMixChannel = FlutterMethodChannel(
-      name: "com.tiger.hwduanju/topon_mix",
+      name: "com.shortflick.playlets/topon_mix",
       binaryMessenger: messenger
     )
     adMixChannel.setMethodCallHandler { call, result in

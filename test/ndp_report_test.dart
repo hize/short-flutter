@@ -92,7 +92,7 @@ void main() {
       final trace =
           jsonDecode(headers['x-mygold-trace']!) as Map<String, dynamic>;
       expect(trace['uuid2'], _uuid);
-      expect(trace['pkg'], 'com.tiger.hwduanju');
+      expect(trace['pkg'], 'com.shortflick.playlets');
       expect(trace['language'], 'pt');
       expect(trace['sub'], 'br');
       final cookie = headers['cookie']!;

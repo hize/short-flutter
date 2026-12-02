@@ -13,7 +13,7 @@ void main() {
   });
 
   test(
-    'home places featured stories first and paginates by raw list rows',
+    'home keeps featured cards separate and paginates by raw list rows',
     () async {
       final transport = _StubNdpClient(preferences, {
         'cardItems': [
@@ -26,9 +26,11 @@ void main() {
             'introduce': ' A family secret. ',
             'coverImgUrl': 'http://covers.example.test/featured.jpg',
           },
+          {'id': 'card-only', 'title': 'Card Only', 'totalOfEpisodes': 8},
+          {'id': 'featured-1', 'title': 'Duplicate card', 'totalOfEpisodes': 2},
         ],
         'all': [
-          {'id': 'featured-1', 'title': 'Duplicate', 'totalOfEpisodes': 36},
+          {'id': 'featured-1', 'title': 'Catalog title', 'totalOfEpisodes': 28},
           {
             'id': 9002,
             'title': 'Another Story',
@@ -36,7 +38,12 @@ void main() {
             'totalOfEpisodes': 15,
             'coverImgUrl': 'file:///not-a-cover.jpg',
           },
-          ...List.filled(18, null),
+          {
+            'id': 'featured-1',
+            'title': 'Duplicate story',
+            'totalOfEpisodes': 3,
+          },
+          ...List.filled(17, null),
         ],
         'type_hw': [
           {'id': '108', 'name': 'Period drama'},
@@ -47,23 +54,29 @@ void main() {
 
       expect(transport.path, '/overseas/dramas/listhwapp/public');
       expect(transport.query, {'offset': '0', 'limit': '20', 'type': '10'});
+      expect(page.cardItems.map((story) => story.id), [
+        'featured-1',
+        'card-only',
+      ]);
       expect(page.stories.map((story) => story.id), ['featured-1', '9002']);
       expect(page.nextOffset, 20);
       expect(page.hasMore, isTrue);
 
-      final featured = page.stories.first;
+      final featured = page.cardItems.first;
       expect(featured.title, 'Featured Story');
       expect(featured.episodes, 36);
       expect(featured.genre, 'Period drama');
       expect(featured.originId, '9001');
       expect(featured.description, 'A family secret.');
       expect(featured.image, 'https://covers.example.test/featured.jpg');
+      expect(page.stories.first.title, 'Catalog title');
+      expect(page.stories.first.episodes, 28);
       expect(page.stories.last.genre, 'Mystery');
       expect(page.stories.last.image, isEmpty);
     },
   );
 
-  test('later home pages do not prepend the featured rows again', () async {
+  test('later home pages ignore featured rows', () async {
     final transport = _StubNdpClient(preferences, {
       'cardItems': [
         {'id': 'featured', 'title': 'Featured Story', 'totalOfEpisodes': 17},
@@ -76,6 +89,7 @@ void main() {
     final page = await CatalogClient(transport).home(offset: 20, type: '104');
 
     expect(transport.query, {'offset': '20', 'limit': '20', 'type': '104'});
+    expect(page.cardItems, isEmpty);
     expect(page.stories.single.id, 'latest');
     expect(page.nextOffset, 21);
     expect(page.hasMore, isFalse);
@@ -87,6 +101,9 @@ void main() {
       final transport = _StubNdpClient(preferences, {
         'all': [
           {'id': 'home', 'title': 'Home Story', 'totalOfEpisodes': 20},
+        ],
+        'cardItems': [
+          {'id': 'card', 'title': 'Card Story', 'totalOfEpisodes': 12},
         ],
         'items': [
           {'originDramaId': 435, 'title': 'Feed Story', 'totalOfEpisodes': 20},
@@ -100,16 +117,17 @@ void main() {
         ],
       });
 
-      final page = await CatalogClient(transport).feed(offset: 10);
+      final page = await CatalogClient(transport).feed();
 
       expect(transport.path, '/overseas/dramas/feed/public');
-      expect(transport.query, {'offset': '10', 'limit': '10'});
+      expect(transport.query, {'offset': '0', 'limit': '10'});
+      expect(page.cardItems, isEmpty);
       final story = page.stories.single;
       expect(story.id, '435');
       expect(story.title, 'Feed Story');
       expect(story.genre, 'Other');
       expect(story.image, isEmpty);
-      expect(page.nextOffset, 14);
+      expect(page.nextOffset, 4);
       expect(page.hasMore, isFalse);
     },
   );
@@ -123,6 +141,7 @@ void main() {
       final page = await CatalogClient(empty).home();
 
       expect(page.stories, isEmpty);
+      expect(page.cardItems, isEmpty);
       expect(page.nextOffset, 0);
       expect(page.hasMore, isFalse);
       await expectLater(

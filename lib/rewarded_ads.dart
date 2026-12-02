@@ -22,7 +22,7 @@ const _showTimeout = Duration(minutes: 3);
 class TopOnRewardedAds {
   TopOnRewardedAds({AdEventReporter? onEvent}) : _onEvent = onEvent;
 
-  static const _mixChannel = MethodChannel('com.tiger.hwduanju/topon_mix');
+  static const _mixChannel = MethodChannel('com.shortflick.playlets/topon_mix');
   static const _ios = (
     appId: String.fromEnvironment('STORYFRAME_TOPON_IOS_APP_ID'),
     appKey: String.fromEnvironment('STORYFRAME_TOPON_IOS_APP_KEY'),

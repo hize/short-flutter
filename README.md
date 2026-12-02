@@ -1,6 +1,6 @@
 # ShortFlick
 
-ShortFlick 是面向海外用户的 Flutter 短剧应用，支持 iOS 和 Android。当前 Android 包名与 iOS Bundle ID 均为 `com.tiger.hwduanju`。
+ShortFlick 是面向海外用户的 Flutter 短剧应用，支持 iOS 和 Android。当前 Android 包名与 iOS Bundle ID 均为 `com.shortflick.playlets`。
 
 ## 运行与构建
 
@@ -20,7 +20,7 @@ iOS 真机安装需要配置开发团队和签名。在 Xcode 27.1 Device Hub �
 - **Discover** 通过 `GET /overseas/dramas/listhwapp/public` 加载与分页。首页顶部的 Search 入口按剧名、类型搜索已加载的剧目，支持深色模式。从播放页返回会保留查询和结果。
 - **Recommend** 通过 `GET /overseas/dramas/feed/public` 独立加载。上滑、点 Next 或当前视频播完都会切到下一条，到达列表末尾时会请求下一页。进入详情时会暂停推荐页播放。
 - **剧集播放** 通过 `GET /overseas/timer/rl_dramas_feed/public` 获取当前剧集的 HTTPS 播放地址，请求参数为 `dramaId`、`offset=集数−1` 和 `limit=1`。未解锁集数在获得广告激励后才请求。播放地址会在切集或重试时重新取得。
-- 两个接口都使用 `https://api.dramaspots.com`。NDP 默认为开启，可以通过构建参数 `--dart-define=STORYFRAME_ENABLE_NDP=false` 切换。两端请求的 `x-mygold-trace.pkg` 都是 `com.tiger.hwduanju`。应用会为每次安装生成并持久保存一个随机标识。
+- 两个接口都使用 `https://api.dramaspots.com`。NDP 默认为开启，可以通过构建参数 `--dart-define=STORYFRAME_ENABLE_NDP=false` 切换。两端请求的 `x-mygold-trace.pkg` 都是 `com.shortflick.playlets`。应用会为每次安装生成并持久保存一个随机标识。
 - 观看历史、My list、最后选中的集数和已解锁剧集保存在本地。新安装从空列表开始。更改应用标识会创建新的系统存储空间。
 
 ## 广告与内购

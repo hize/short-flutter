@@ -268,10 +268,17 @@ class _CatalogSection {
 
   final Future<CatalogPage> Function(int offset) fetch;
   final List<Story> stories = [];
+  List<Story> cardItems = const [];
   int offset = 0;
   bool loading = false;
   bool failed = false;
   bool hasMore = false;
+
+  List<Story> get storiesWithCards {
+    if (cardItems.isEmpty) return stories;
+    final seen = {for (final story in cardItems) story.id};
+    return [...cardItems, ...stories.where((story) => seen.add(story.id))];
+  }
 }
 
 class _Shell extends StatefulWidget {
@@ -349,6 +356,9 @@ class _ShellState extends State<_Shell> {
       final firstPage = section.stories.isEmpty;
       final existing = section.stories.map((story) => story.id).toSet();
       setState(() {
+        if (section == _home && section.offset == 0) {
+          section.cardItems = page.cardItems;
+        }
         section.stories.addAll(
           page.stories.where((story) => existing.add(story.id)),
         );
@@ -432,9 +442,10 @@ class _ShellState extends State<_Shell> {
   }
 
   Future<Story?> _nextStory(_CatalogSection section, Story current) async {
-    if (section.loading || section.stories.isEmpty) return null;
-    final index = section.stories.indexWhere((story) => story.id == current.id);
-    if (index == section.stories.length - 1 && section.hasMore) {
+    var stories = section.storiesWithCards;
+    if (section.loading || stories.isEmpty) return null;
+    final index = stories.indexWhere((story) => story.id == current.id);
+    if (index == stories.length - 1 && section.hasMore) {
       final error = AppLocalizations.of(context).catalogMoreFailed;
       await _load(section);
       if (!_isCurrent(section)) return null;
@@ -442,8 +453,9 @@ class _ShellState extends State<_Shell> {
         widget.library.toast(error);
         return null;
       }
+      stories = section.storiesWithCards;
     }
-    return section.stories[(index + 1) % section.stories.length];
+    return stories[(index + 1) % stories.length];
   }
 
   void _showFeedStory(Story story) {
@@ -506,7 +518,7 @@ class _ShellState extends State<_Shell> {
         child: Center(child: CircularProgressIndicator()),
       );
     }
-    final empty = section.stories.isEmpty;
+    final empty = section.stories.isEmpty && section.cardItems.isEmpty;
     if (!section.failed && !empty && (!section.hasMore || moreLabel == null)) {
       return null;
     }
@@ -577,7 +589,7 @@ class _ShellState extends State<_Shell> {
       );
     } else if (_searching) {
       body = SearchPage(
-        catalog: _home.stories,
+        catalog: _home.storiesWithCards,
         query: _query,
         onSearch: (_) => setState(() {}),
         onStory: _openPlayer,
@@ -599,6 +611,7 @@ class _ShellState extends State<_Shell> {
       final recent = library.mostRecent;
       body = DiscoverPage(
         catalog: _home.stories,
+        cardItems: _home.cardItems,
         genre: _genre,
         continueStory: recent,
         continueEpisode: recent == null ? null : library.episodeFor(recent.id),

@@ -8,9 +8,11 @@ class CatalogPage {
     required this.stories,
     required this.nextOffset,
     required this.hasMore,
+    this.cardItems = const [],
   });
 
   final List<Story> stories;
+  final List<Story> cardItems;
   final int nextOffset;
   final bool hasMore;
 }
@@ -95,9 +97,6 @@ class CatalogClient {
       'type': ?type,
     });
     final rows = _rows(response, collection);
-    final recommendations = type != null && offset == 0
-        ? _rows(response, 'cardItems')
-        : const [];
     final categories = <String, String>{};
     for (final category in _rows(
       response,
@@ -108,19 +107,26 @@ class CatalogClient {
       if (id != null && name != null) categories[id] = name;
     }
 
+    return CatalogPage(
+      stories: _stories(rows, categories),
+      nextOffset: offset + rows.length,
+      hasMore: rows.length >= limit,
+      cardItems: type != null && offset == 0
+          ? _stories(_rows(response, 'cardItems'), categories)
+          : const [],
+    );
+  }
+
+  static List<Story> _stories(
+    List<Object?> rows,
+    Map<String, String> categories,
+  ) {
     final results = <String, Story>{};
-    for (final row in [
-      ...recommendations,
-      ...rows,
-    ].whereType<Map<Object?, Object?>>()) {
+    for (final row in rows.whereType<Map<Object?, Object?>>()) {
       final story = _story(row, categories);
       if (story != null) results.putIfAbsent(story.id, () => story);
     }
-    return CatalogPage(
-      stories: List.unmodifiable(results.values),
-      nextOffset: offset + rows.length,
-      hasMore: rows.length >= limit,
-    );
+    return List.unmodifiable(results.values);
   }
 
   static List<Object?> _rows(Map<String, dynamic> response, String name) {

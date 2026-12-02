@@ -15,7 +15,7 @@ const ndpEnabled = bool.fromEnvironment(
 );
 
 const _host = 'api.dramaspots.com';
-const _package = 'com.tiger.hwduanju';
+const _package = 'com.shortflick.playlets';
 const _version = '1.0.0.1';
 const _timeout = Duration(seconds: 12);
 const _reportTimeout = Duration(seconds: 15);

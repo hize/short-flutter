@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 // Keep using the SDK export for compatibility with Flutter 3.35–3.50.
 // ignore: deprecated_member_use
@@ -12,6 +13,7 @@ import 'story.dart';
 class DiscoverPage extends StatelessWidget {
   const DiscoverPage({
     super.key,
+    required this.cardItems,
     required this.catalog,
     required this.genre,
     required this.continueStory,
@@ -24,6 +26,7 @@ class DiscoverPage extends StatelessWidget {
     this.onLoadMore,
   });
 
+  final List<Story> cardItems;
   final List<Story> catalog;
   final String genre;
   final Story? continueStory;
@@ -39,7 +42,7 @@ class DiscoverPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = Palette(context);
     final strings = AppLocalizations.of(context);
-    final featured = catalog.isEmpty ? null : catalog.first;
+    final featuredIds = cardItems.map((story) => story.id).toSet();
     final availableGenres = {
       'All',
       for (final story in catalog)
@@ -69,9 +72,18 @@ class DiscoverPage extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 20),
-        if (featured != null)
-          _Hero(story: featured, onWatch: () => onStory(featured)),
+        if (cardItems.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          _FeaturedCarousel(
+            key: ValueKey((
+              cardItems.length,
+              cardItems.first.id,
+              cardItems.last.id,
+            )),
+            stories: cardItems,
+            onStory: onStory,
+          ),
+        ],
         if (continueStory case final story?) ...[
           SectionTitle(
             strings.discoverContinueWatching,
@@ -166,7 +178,7 @@ class DiscoverPage extends StatelessWidget {
                       child: _StoryCard(
                         story,
                         () => onStory(story),
-                        featured: story.id == featured?.id,
+                        featured: featuredIds.contains(story.id),
                       ),
                     ),
                 ],
@@ -279,85 +291,186 @@ class SectionTitle extends StatelessWidget {
   }
 }
 
-class _Hero extends StatelessWidget {
-  const _Hero({required this.story, required this.onWatch});
-  final Story story;
-  final VoidCallback onWatch;
+class _FeaturedCarousel extends StatefulWidget {
+  const _FeaturedCarousel({
+    super.key,
+    required this.stories,
+    required this.onStory,
+  });
+
+  final List<Story> stories;
+  final ValueChanged<Story> onStory;
+
+  @override
+  State<_FeaturedCarousel> createState() => _FeaturedCarouselState();
+}
+
+class _FeaturedCarouselState extends State<_FeaturedCarousel> {
+  static const _viewportFraction = .94;
+  static const _pageGap = 8.0;
+
+  final _controller = PageController(
+    viewportFraction: _viewportFraction,
+    keepPage: false,
+  );
+  int _currentPage = 0;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final strings = AppLocalizations.of(context);
+      final stories = widget.stories;
+      final paged = stories.length > 1;
       final width = constraints.maxWidth;
-      final wide = width >= 510;
+      final cardWidth = paged ? width * _viewportFraction - _pageGap : width;
+      final wide = cardWidth >= 510;
       final short = MediaQuery.sizeOf(context).height < 720;
-      final minHeight = switch ((wide, short)) {
+      final baseHeight = switch ((wide, short)) {
         (true, true) => 210.0,
-        (true, false) => 260.0,
-        (false, true) => 244.0,
-        (false, false) => 292.0,
+        (true, false) => 258.0,
+        (false, true) => 224.0,
+        (false, false) => 252.0,
       };
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(20),
-        child: ColoredBox(
-          color: night,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minWidth: width, minHeight: minHeight),
-            child: Stack(
-              alignment: Alignment.bottomLeft,
+      final extraTextHeight = math.max(
+        0.0,
+        MediaQuery.textScalerOf(context).scale(24) - 24,
+      );
+      final height = baseHeight + extraTextHeight * 6;
+      _Hero card(Story story) =>
+          _Hero(story: story, onWatch: () => widget.onStory(story));
+
+      if (!paged) {
+        return SizedBox(height: height, child: card(stories.single));
+      }
+
+      final palette = Palette(context);
+      return Column(
+        children: [
+          SizedBox(
+            height: height,
+            child: PageView.builder(
+              controller: _controller,
+              padEnds: false,
+              onPageChanged: (index) => setState(() => _currentPage = index),
+              itemCount: stories.length,
+              itemBuilder: (context, index) => Padding(
+                padding: const EdgeInsetsDirectional.only(end: _pageGap),
+                child: card(stories[index]),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 3),
+            child: Wrap(
+              alignment: WrapAlignment.center,
               children: [
-                Positioned.fill(
-                  left: wide ? width * .42 : 0,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      StoryCover(
-                        story.image,
-                        placeholderColor: night,
-                        alignment: wide
-                            ? const Alignment(0, -.5)
-                            : Alignment.center,
-                      ),
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: wide
-                              ? const LinearGradient(
-                                  colors: [night, Color(0x001b2939)],
-                                  stops: [0, .46],
-                                )
-                              : const LinearGradient(
-                                  begin: Alignment.bottomCenter,
-                                  end: Alignment.topCenter,
-                                  colors: [
-                                    Color(0xec101b2d),
-                                    Color(0x00101b2d),
-                                  ],
-                                  stops: [0, .8],
-                                ),
+                for (var index = 0; index < stories.length; index++)
+                  Semantics(
+                    button: true,
+                    selected: index == _currentPage,
+                    label: '${index + 1} / ${stories.length}',
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => unawaited(
+                        _controller.animateToPage(
+                          index,
+                          duration: const Duration(milliseconds: 260),
+                          curve: Curves.easeOutCubic,
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: EdgeInsets.all(wide ? 22 : 18),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: wide ? width * .43 : 310,
+                      child: SizedBox(
+                        width: 26,
+                        height: 30,
+                        child: Center(
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            width: index == _currentPage ? 18 : 6,
+                            height: 5,
+                            decoration: BoxDecoration(
+                              color: index == _currentPage
+                                  ? palette.accent
+                                  : palette.muted.withValues(alpha: .42),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+class _Hero extends StatelessWidget {
+  const _Hero({required this.story, required this.onWatch});
+
+  final Story story;
+  final VoidCallback onWatch;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 510;
+        final inset = wide ? 20.0 : 12.0;
+        final posterWidth = math.min(
+          (constraints.maxWidth - inset * 2) * .4,
+          (constraints.maxHeight - inset * 2) * (2 / 3),
+        );
+        return Material(
+          color: night,
+          shape: const RoundedRectangleBorder(
+            side: BorderSide(color: Color(0xff354456)),
+            borderRadius: BorderRadius.all(Radius.circular(20)),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onWatch,
+            child: Padding(
+              padding: EdgeInsets.all(inset),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: posterWidth,
+                    child: AspectRatio(
+                      aspectRatio: 2 / 3,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(11),
+                        child: StoryCover(
+                          story.image,
+                          placeholderColor: const Color(0xff304052),
+                        ),
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: wide ? 24 : 14),
+                  Expanded(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _Badge(strings.discoverEditorsPick, featured: true),
-                        const SizedBox(height: 9),
-                        Text(
-                          story.title,
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                          style: heading(29).copyWith(color: Colors.white),
+                        Flexible(
+                          child: Text(
+                            story.title,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: heading(
+                              wide ? 32 : 24,
+                            ).copyWith(color: Colors.white),
+                          ),
                         ),
-                        const SizedBox(height: 9),
+                        const SizedBox(height: 8),
                         Text(
                           strings.discoverShortEpisodeCount(
                             story.genre,
@@ -367,49 +480,46 @@ class _Hero extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 12,
-                            color: Color(0xffe9ebed),
+                            color: Color(0xffd8e2ee),
                           ),
                         ),
-                        const SizedBox(height: 13),
+                        const SizedBox(height: 14),
                         PrimaryButton(
                           strings.discoverStartWatching,
                           onWatch,
-                          white: true,
                           icon: Icons.play_arrow_rounded,
                         ),
                       ],
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
-      );
-    },
-  );
+        );
+      },
+    );
+  }
 }
 
 class _Badge extends StatelessWidget {
-  const _Badge(this.label, {this.featured = false});
+  const _Badge(this.label);
   final String label;
-  final bool featured;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: featured ? lime : Colors.white,
-      borderRadius: BorderRadius.circular(4),
+    decoration: const BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.all(Radius.circular(4)),
     ),
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
       child: Text(
         label,
-        style: TextStyle(
+        style: const TextStyle(
           color: ink,
           fontSize: 9,
           fontWeight: FontWeight.w900,
-          letterSpacing: featured ? .75 : 0,
         ),
       ),
     ),

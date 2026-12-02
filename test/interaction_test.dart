@@ -32,12 +32,17 @@ void main() {
 
   tearDown(() => library.dispose());
 
-  CatalogPage page(List<Story> items, {bool hasMore = false, int offset = 0}) =>
-      CatalogPage(
-        stories: items,
-        nextOffset: offset + items.length,
-        hasMore: hasMore,
-      );
+  CatalogPage page(
+    List<Story> items, {
+    List<Story> cardItems = const [],
+    bool hasMore = false,
+    int offset = 0,
+  }) => CatalogPage(
+    stories: items,
+    cardItems: cardItems,
+    nextOffset: offset + items.length,
+    hasMore: hasMore,
+  );
 
   Storyframe app(
     Library library, {
@@ -47,7 +52,7 @@ void main() {
     AppReporting? reporting,
   }) => Storyframe(
     library: library,
-    loadHome: home ?? (_) async => page(stories),
+    loadHome: home ?? (_) async => page(stories, cardItems: [stories.first]),
     loadFeed: feed ?? (_) async => page(stories),
     showRewardedAd: () => showAd(),
     loadPlaybackUrl: playback,
@@ -209,6 +214,43 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('Discover swipes and plays only cardItems in the carousel', (
+    tester,
+  ) async {
+    const first = Story('card-a', 'First carousel drama', 'Drama', 10, '');
+    const second = Story('card-b', 'Second carousel drama', 'Drama', 12, '');
+    const regular = Story(
+      'regular-a',
+      'Regular catalog drama',
+      'Drama',
+      14,
+      '',
+    );
+    await start(
+      tester,
+      application: app(
+        library,
+        home: (_) async => page([regular], cardItems: [first, second]),
+      ),
+    );
+    final carousel = find.byType(PageView);
+    expect(carousel, findsOneWidget);
+    expect(find.text(first.title).hitTestable(), findsOneWidget);
+    expect(find.text(regular.title), findsOneWidget);
+    expect(
+      find.descendant(of: carousel, matching: find.text(regular.title)),
+      findsNothing,
+    );
+
+    await tester.drag(carousel, const Offset(-310, 0));
+    await tester.pumpAndSettle();
+    expect(find.text(second.title).hitTestable(), findsOneWidget);
+    await tap(tester, find.text('Start watching').hitTestable());
+    expect(library.history.first, second.id);
+    expect(find.text(second.title), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('scrolling Discover requests the next page and can retry it', (
     tester,
   ) async {
@@ -232,6 +274,7 @@ void main() {
       ),
     );
     final list = find.byType(ListView);
+    expect(find.text('Start watching'), findsNothing);
     expect(offsets, [0]);
     await tester.drag(list, const Offset(0, -200));
     await tester.pumpAndSettle();
@@ -500,7 +543,13 @@ void main() {
         home: (offset) {
           offsets.add(offset);
           return offset == 0
-              ? Future.value(page([stories.first], hasMore: true))
+              ? Future.value(
+                  page(
+                    [stories.first],
+                    cardItems: [stories.first],
+                    hasMore: true,
+                  ),
+                )
               : nextPage.future;
         },
       ),
