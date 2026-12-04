@@ -25,26 +25,12 @@
   "searchButton": "Search",
   "discoverContinueWatching": "Continue watching",
   "discoverViewAll": "VIEW ALL",
-  "discoverFindYourMood": "Find your mood",
-  "discoverMadeForYou": "MADE FOR YOU",
-  "discoverAllGenres": "All",
   "discoverStoriesForYou": "Stories for you",
-  "discoverGenreStories": "{genre} stories",
-  "@discoverGenreStories": {
-    "placeholders": {
-      "genre": {
-        "type": "String"
-      }
-    }
-  },
   "discoverCuratedDaily": "CURATED DAILY",
   "discoverEditorsPick": "EDITOR'S PICK",
-  "discoverShortEpisodeCount": "{genre} · {count} short episodes",
-  "@discoverShortEpisodeCount": {
+  "discoverEpisodeTotal": "{count, plural, one{{count} episode} other{{count} episodes}}",
+  "@discoverEpisodeTotal": {
     "placeholders": {
-      "genre": {
-        "type": "String"
-      },
       "count": {
         "type": "int"
       }
@@ -198,8 +184,9 @@
   "profileLanguage": "Language",
   "webPageLoadFailed": "Could not load the page. Check your connection and try again.",
   "profileClearCache": "Clear cache",
-  "profileCacheSize": "24 MB",
-  "profileCacheCleared": "Cache cleared · preview",
+  "profileCacheClearing": "Clearing…",
+  "profileCacheCleared": "Cache cleared",
+  "profileCacheClearFailed": "Couldn't clear the cache. Try again.",
   "profileHelpFeedback": "Help & feedback",
   "profileAbout": "About",
   "profilePlusName": "ShortFlick Plus",

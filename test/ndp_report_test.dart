@@ -98,7 +98,7 @@ void main() {
     expect(startup.interstitialPlacement, isNull);
     expect(startup.tabs, [AppTab.profile, AppTab.watch]);
     expect(startup.initialTab, AppTab.watch);
-    expect(startup.tabColors[AppTab.watch]?.toARGB32(), 0xff1f1f1f);
+    expect(startup.navigationBackground, isNull);
     expect(client.closed, isTrue);
   });
 

@@ -1,7 +1,9 @@
 // Keep using the SDK export for compatibility with Flutter 3.35–3.50.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
+import 'app_cache.dart';
 import 'app_language.dart';
 import 'design.dart';
 import 'discover.dart';
@@ -16,14 +18,70 @@ const plusEnabled = bool.fromEnvironment(
 
 enum ProfilePage { history, saved, plus, language, feedback, about }
 
-class Profile extends StatelessWidget {
+final _appCache = AppCache();
+
+class Profile extends StatefulWidget {
   const Profile({super.key, required this.library, required this.onPage});
   final Library library;
   final ValueChanged<ProfilePage> onPage;
 
   @override
+  State<Profile> createState() => _ProfileState();
+}
+
+class _ProfileState extends State<Profile> {
+  late Future<int?> _cacheSize = _readCacheSize();
+  bool _clearing = false;
+
+  static Future<int?> _readCacheSize() async {
+    try {
+      return await _appCache.size();
+    } on Exception {
+      return null;
+    }
+  }
+
+  Future<void> _clearCache() async {
+    if (_clearing) return;
+    setState(() => _clearing = true);
+
+    var cleared = false;
+    try {
+      await _appCache.clear();
+      cleared = true;
+    } on Exception {
+      // Refresh the measured size even if only some entries were removed.
+    }
+    if (!mounted) return;
+
+    setState(() {
+      _cacheSize = _readCacheSize();
+      _clearing = false;
+    });
+    final strings = AppLocalizations.of(context);
+    widget.library.toast(
+      cleared ? strings.profileCacheCleared : strings.profileCacheClearFailed,
+    );
+  }
+
+  static String _formatCacheSize(int bytes, String locale) {
+    const units = ['B', 'KB', 'MB', 'GB'];
+    var size = bytes.toDouble();
+    var unit = 0;
+    while (size >= 1024 && unit < units.length - 1) {
+      size /= 1024;
+      unit++;
+    }
+    final format = NumberFormat.decimalPattern(locale)
+      ..maximumFractionDigits = 1;
+    return '${format.format(size)} ${units[unit]}';
+  }
+
+  @override
   Widget build(BuildContext context) {
     final strings = AppLocalizations.of(context);
+    final library = widget.library;
+    final onPage = widget.onPage;
     return PageBody(
       storageKey: 'profile',
       topPadding: 28,
@@ -89,11 +147,24 @@ class Profile extends StatelessWidget {
             value: library.dark ? strings.profileOn : strings.profileOff,
             onTap: library.toggleTheme,
           ),
-          _Row(
-            strings.profileClearCache,
-            icon: Icons.blur_circular,
-            value: strings.profileCacheSize,
-            onTap: () => library.toast(strings.profileCacheCleared),
+          FutureBuilder<int?>(
+            future: _cacheSize,
+            builder: (context, snapshot) {
+              final size = snapshot.connectionState == ConnectionState.done
+                  ? snapshot.data
+                  : null;
+              return _Row(
+                strings.profileClearCache,
+                icon: Icons.blur_circular,
+                value: _clearing
+                    ? strings.profileCacheClearing
+                    : size == null
+                    ? '—'
+                    : _formatCacheSize(size, strings.localeName),
+                onTap: _clearCache,
+                enabled: !_clearing,
+              );
+            },
           ),
           _Row(
             strings.profileHelpFeedback,
@@ -254,7 +325,7 @@ class _Panel extends StatelessWidget {
 
 class _Group extends StatelessWidget {
   const _Group(this.rows);
-  final List<_Row> rows;
+  final List<Widget> rows;
 
   @override
   Widget build(BuildContext context) {
@@ -279,12 +350,20 @@ class _Group extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row(this.label, {this.icon, this.value, this.selected, this.onTap});
+  const _Row(
+    this.label, {
+    this.icon,
+    this.value,
+    this.selected,
+    this.onTap,
+    this.enabled = true,
+  });
   final String label;
   final IconData? icon;
   final String? value;
   final bool? selected;
   final VoidCallback? onTap;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
@@ -292,8 +371,9 @@ class _Row extends StatelessWidget {
     return Semantics(
       button: onTap != null,
       selected: selected,
+      enabled: onTap == null ? null : enabled,
       child: InkWell(
-        onTap: onTap,
+        onTap: enabled ? onTap : null,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 17),
           child: Row(

@@ -8,7 +8,7 @@ class StartupConfiguration {
   const StartupConfiguration._({
     this.tabs = AppTab.values,
     this.initialTab = AppTab.discover,
-    this.tabColors = const {},
+    this.navigationBackground,
     this.rewardedPlacement,
     this.interstitialPlacement,
   });
@@ -19,7 +19,7 @@ class StartupConfiguration {
         ? preferred
         : json['tabs'];
     final tabs = <AppTab>[];
-    final colors = <AppTab, Color>{};
+    final backgrounds = <Color?>{};
     AppTab? initialTab;
     if (rows is List) {
       for (final row in rows.whereType<Map<Object?, Object?>>()) {
@@ -28,8 +28,7 @@ class StartupConfiguration {
         if (tab == null || tabs.contains(tab)) continue;
         tabs.add(tab);
         if (row['isDefault'] == true) initialTab ??= tab;
-        final color = _color(row['bottomTabColor']);
-        if (color != null) colors[tab] = color;
+        backgrounds.add(_color(row['bottomTabColor']));
       }
     }
 
@@ -37,7 +36,7 @@ class StartupConfiguration {
       tabs: tabs.isEmpty ? defaults.tabs : List.unmodifiable(tabs),
       initialTab:
           initialTab ?? (tabs.isEmpty ? defaults.initialTab : tabs.first),
-      tabColors: Map.unmodifiable(colors),
+      navigationBackground: backgrounds.length == 1 ? backgrounds.single : null,
       rewardedPlacement: _text(json['mRewardAd']),
       interstitialPlacement: _text(json['intstAsReward']),
     );
@@ -47,7 +46,7 @@ class StartupConfiguration {
 
   final List<AppTab> tabs;
   final AppTab initialTab;
-  final Map<AppTab, Color> tabColors;
+  final Color? navigationBackground;
   final String? rewardedPlacement;
   final String? interstitialPlacement;
 

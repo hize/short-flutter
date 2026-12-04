@@ -69,21 +69,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get discoverViewAll => 'VER TUDO';
 
   @override
-  String get discoverFindYourMood => 'Escolha pelo seu humor';
-
-  @override
-  String get discoverMadeForYou => 'PARA VOCÊ';
-
-  @override
-  String get discoverAllGenres => 'Todos';
-
-  @override
   String get discoverStoriesForYou => 'Histórias para você';
-
-  @override
-  String discoverGenreStories(String genre) {
-    return 'Histórias de $genre';
-  }
 
   @override
   String get discoverCuratedDaily => 'SELEÇÃO DIÁRIA';
@@ -92,14 +78,14 @@ class AppLocalizationsPt extends AppLocalizations {
   String get discoverEditorsPick => 'ESCOLHA DA EQUIPE';
 
   @override
-  String discoverShortEpisodeCount(String genre, int count) {
+  String discoverEpisodeTotal(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count episódios curtos',
-      one: '$count episódio curto',
+      other: '$count episódios',
+      one: '$count episódio',
     );
-    return '$genre · $_temp0';
+    return '$_temp0';
   }
 
   @override
@@ -316,10 +302,14 @@ class AppLocalizationsPt extends AppLocalizations {
   String get profileClearCache => 'Limpar cache';
 
   @override
-  String get profileCacheSize => '24 MB';
+  String get profileCacheClearing => 'Limpando…';
 
   @override
-  String get profileCacheCleared => 'Cache limpo · prévia';
+  String get profileCacheCleared => 'Cache limpo';
+
+  @override
+  String get profileCacheClearFailed =>
+      'Não foi possível limpar o cache. Tente novamente.';
 
   @override
   String get profileHelpFeedback => 'Ajuda e feedback';

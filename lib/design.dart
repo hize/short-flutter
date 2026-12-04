@@ -152,6 +152,7 @@ class StoryCover extends StatelessWidget {
     this.fit = BoxFit.cover,
     this.alignment = Alignment.center,
     this.placeholderColor,
+    this.placeholder,
   });
 
   final String source;
@@ -160,16 +161,19 @@ class StoryCover extends StatelessWidget {
   final BoxFit fit;
   final AlignmentGeometry alignment;
   final Color? placeholderColor;
+  final Widget? placeholder;
 
   @override
   Widget build(BuildContext context) {
-    final placeholder = SizedBox(
+    final fallback = SizedBox(
       width: width,
       height: height,
-      child: ColoredBox(color: placeholderColor ?? Palette(context).control),
+      child:
+          placeholder ??
+          ColoredBox(color: placeholderColor ?? Palette(context).control),
     );
     final uri = Uri.tryParse(source);
-    if (source.isEmpty || uri == null) return placeholder;
+    if (source.isEmpty || uri == null) return fallback;
 
     final ImageProvider? image;
     if (uri.scheme == 'https' && uri.host.isNotEmpty) {
@@ -179,7 +183,7 @@ class StoryCover extends StatelessWidget {
     } else {
       image = null;
     }
-    if (image == null) return placeholder;
+    if (image == null) return fallback;
 
     return Image(
       image: image,
@@ -189,8 +193,8 @@ class StoryCover extends StatelessWidget {
       alignment: alignment,
       excludeFromSemantics: true,
       frameBuilder: (context, child, frame, _) =>
-          frame == null ? placeholder : child,
-      errorBuilder: (context, error, stackTrace) => placeholder,
+          frame == null ? fallback : child,
+      errorBuilder: (context, error, stackTrace) => fallback,
     );
   }
 }

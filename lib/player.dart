@@ -350,7 +350,7 @@ class _StoryPlayerState extends State<StoryPlayer> {
             showEpisodeButton: !compact,
           );
 
-          return GestureDetector(
+          final playback = GestureDetector(
             behavior: HitTestBehavior.opaque,
             onVerticalDragDown: (details) {
               _dragStart = _dragEnd = details.globalPosition.dy;
@@ -410,8 +410,8 @@ class _StoryPlayerState extends State<StoryPlayer> {
                   ),
                 ),
                 Positioned.fill(
-                  left: insets.left + gutter,
-                  right: insets.right + gutter,
+                  left: gutter,
+                  right: gutter,
                   child: Column(
                     children: [
                       Padding(
@@ -544,6 +544,10 @@ class _StoryPlayerState extends State<StoryPlayer> {
                 ),
               ],
             ),
+          );
+          return Padding(
+            padding: EdgeInsets.only(left: insets.left, right: insets.right),
+            child: playback,
           );
         },
       ),

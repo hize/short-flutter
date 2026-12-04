@@ -8,12 +8,21 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var lifecycleChannel: MethodChannel? = null
+    private var cacheChannel: MethodChannel? = null
     private var adMixChannel: MethodChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         lifecycleChannel = MethodChannel(messenger, "shortflick/lifecycle")
+        cacheChannel = MethodChannel(messenger, "shortflick/cache").apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getDirectory" -> result.success(cacheDir.absolutePath)
+                    else -> result.notImplemented()
+                }
+            }
+        }
         adMixChannel = MethodChannel(messenger, "com.shortflick.playlets/topon_mix").apply {
             setMethodCallHandler { call, result ->
                 if (call.method != "pickWinner") {
@@ -49,6 +58,8 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         adMixChannel?.setMethodCallHandler(null)
         adMixChannel = null
+        cacheChannel?.setMethodCallHandler(null)
+        cacheChannel = null
         lifecycleChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }

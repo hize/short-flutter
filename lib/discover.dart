@@ -15,10 +15,8 @@ class DiscoverPage extends StatelessWidget {
     super.key,
     required this.cardItems,
     required this.catalog,
-    required this.genre,
     required this.continueStory,
     required this.continueEpisode,
-    required this.onFilter,
     required this.onStory,
     required this.onSearch,
     required this.onHistory,
@@ -28,10 +26,8 @@ class DiscoverPage extends StatelessWidget {
 
   final List<Story> cardItems;
   final List<Story> catalog;
-  final String genre;
   final Story? continueStory;
   final int? continueEpisode;
-  final ValueChanged<String> onFilter;
   final ValueChanged<Story> onStory;
   final VoidCallback onSearch;
   final VoidCallback onHistory;
@@ -43,17 +39,10 @@ class DiscoverPage extends StatelessWidget {
     final palette = Palette(context);
     final strings = AppLocalizations.of(context);
     final featuredIds = cardItems.map((story) => story.id).toSet();
-    final availableGenres = {
-      'All',
-      for (final story in catalog)
-        if (story.genre.isNotEmpty) story.genre,
-    };
-    final filtered = catalog.where(
-      (story) => genre == 'All' || story.genre == genre,
-    );
     final content = PageBody(
       storageKey: 'discover',
       maxContentWidth: 850,
+      topPadding: 24,
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -100,58 +89,14 @@ class DiscoverPage extends StatelessWidget {
                 story,
                 onTap: () => onStory(story),
                 episode: continueEpisode,
+                showGenre: false,
               ),
             ),
           ),
         ],
         if (catalog.isNotEmpty) ...[
           SectionTitle(
-            strings.discoverFindYourMood,
-            caption: strings.discoverMadeForYou,
-          ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              spacing: 10,
-              children: [
-                for (final option in availableGenres)
-                  Semantics(
-                    selected: option == genre,
-                    child: TextButton(
-                      onPressed: () => onFilter(option),
-                      style: TextButton.styleFrom(
-                        backgroundColor: option == genre
-                            ? night
-                            : palette.control,
-                        foregroundColor: option == genre
-                            ? Colors.white
-                            : palette.text,
-                        minimumSize: const Size(0, 34),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 13,
-                          vertical: 7,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(7),
-                        ),
-                        textStyle: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      child: Text(
-                        option == 'All' ? strings.discoverAllGenres : option,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          SectionTitle(
-            genre == 'All'
-                ? strings.discoverStoriesForYou
-                : strings.discoverGenreStories(genre),
+            strings.discoverStoriesForYou,
             caption: strings.discoverCuratedDaily,
           ),
           LayoutBuilder(
@@ -174,7 +119,7 @@ class DiscoverPage extends StatelessWidget {
                 spacing: spacing,
                 runSpacing: 18,
                 children: [
-                  for (final story in filtered)
+                  for (final story in catalog)
                     SizedBox(
                       width: cardWidth,
                       child: _StoryCard(
@@ -308,18 +253,42 @@ class _FeaturedCarousel extends StatefulWidget {
 }
 
 class _FeaturedCarouselState extends State<_FeaturedCarousel> {
-  static const _viewportFraction = .94;
+  static const _maxPageFraction = .65;
+  static const _posterAspectRatio = 3 / 4;
   static const _pageGap = 8.0;
 
-  final _controller = PageController(
-    viewportFraction: _viewportFraction,
-    keepPage: false,
-  );
-  int _currentPage = 0;
+  // Start inside the repeating sequence so the first poster shows both neighbors.
+  late int _currentPage = widget.stories.length * 1000;
+  PageController? _controller;
+
+  PageController _controllerFor(double viewportFraction) {
+    final previous = _controller;
+    if (previous?.viewportFraction == viewportFraction) return previous!;
+    final controller = PageController(
+      initialPage: _currentPage,
+      viewportFraction: viewportFraction,
+      keepPage: false,
+    );
+    _controller = controller;
+    if (previous != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
+    }
+    return controller;
+  }
+
+  void _selectPage(PageController controller, int page) {
+    unawaited(
+      controller.animateToPage(
+        page,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      ),
+    );
+  }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _controller?.dispose();
     super.dispose();
   }
 
@@ -327,43 +296,76 @@ class _FeaturedCarouselState extends State<_FeaturedCarousel> {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final stories = widget.stories;
-      final paged = stories.length > 1;
-      final width = constraints.maxWidth;
-      final cardWidth = paged ? width * _viewportFraction - _pageGap : width;
-      final wide = cardWidth >= 510;
-      final short = MediaQuery.sizeOf(context).height < 720;
-      final baseHeight = switch ((wide, short)) {
-        (true, true) => 210.0,
-        (true, false) => 258.0,
-        (false, true) => 224.0,
-        (false, false) => 252.0,
-      };
-      final extraTextHeight = math.max(
-        0.0,
-        MediaQuery.textScalerOf(context).scale(24) - 24,
+      final heightLimit = math.min(
+        MediaQuery.sizeOf(context).height / 3,
+        240.0,
       );
-      final height = baseHeight + extraTextHeight * 6;
-      _Hero card(Story story) =>
-          _Hero(story: story, onWatch: () => widget.onStory(story));
+      final width = constraints.maxWidth;
+      final posterWidth = math.min(
+        width * _maxPageFraction - _pageGap,
+        heightLimit * _posterAspectRatio,
+      );
+      final height = posterWidth / _posterAspectRatio;
 
-      if (!paged) {
-        return SizedBox(height: height, child: card(stories.single));
+      if (stories.length == 1) {
+        final story = stories.single;
+        return Center(
+          child: SizedBox(
+            width: posterWidth,
+            height: height,
+            child: _FeaturedPoster(
+              story: story,
+              selected: true,
+              onTap: () => widget.onStory(story),
+            ),
+          ),
+        );
       }
 
+      final controller = _controllerFor((posterWidth + _pageGap) / width);
       final palette = Palette(context);
+      final selected = _currentPage % stories.length;
       return Column(
         children: [
           SizedBox(
+            width: width,
             height: height,
             child: PageView.builder(
-              controller: _controller,
-              padEnds: false,
+              key: ObjectKey(controller),
+              controller: controller,
               onPageChanged: (index) => setState(() => _currentPage = index),
-              itemCount: stories.length,
-              itemBuilder: (context, index) => Padding(
-                padding: const EdgeInsetsDirectional.only(end: _pageGap),
-                child: card(stories[index]),
-              ),
+              itemBuilder: (context, index) {
+                final story = stories[index % stories.length];
+                final isCurrent = index == _currentPage;
+                return AnimatedBuilder(
+                  animation: controller,
+                  builder: (context, child) {
+                    final page = controller.hasClients
+                        ? controller.page ?? _currentPage.toDouble()
+                        : _currentPage.toDouble();
+                    final distance = (index - page).clamp(-1.0, 1.0);
+                    return Transform.translate(
+                      offset: Offset(-distance * posterWidth * .045, 0),
+                      child: Transform.scale(
+                        scale: 1 - distance.abs() * .15,
+                        child: child,
+                      ),
+                    );
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: _pageGap / 2,
+                    ),
+                    child: _FeaturedPoster(
+                      story: story,
+                      selected: isCurrent,
+                      onTap: () => isCurrent
+                          ? widget.onStory(story)
+                          : _selectPage(controller, index),
+                    ),
+                  ),
+                );
+              },
             ),
           ),
           Padding(
@@ -374,27 +376,27 @@ class _FeaturedCarouselState extends State<_FeaturedCarousel> {
                 for (var index = 0; index < stories.length; index++)
                   Semantics(
                     button: true,
-                    selected: index == _currentPage,
+                    selected: index == selected,
                     label: '${index + 1} / ${stories.length}',
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onTap: () => unawaited(
-                        _controller.animateToPage(
-                          index,
-                          duration: const Duration(milliseconds: 260),
-                          curve: Curves.easeOutCubic,
-                        ),
-                      ),
+                      onTap: () {
+                        final forward = (index - selected) % stories.length;
+                        final distance = forward > stories.length ~/ 2
+                            ? forward - stories.length
+                            : forward;
+                        _selectPage(controller, _currentPage + distance);
+                      },
                       child: SizedBox(
                         width: 26,
                         height: 30,
                         child: Center(
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 200),
-                            width: index == _currentPage ? 18 : 6,
+                            width: index == selected ? 18 : 6,
                             height: 5,
                             decoration: BoxDecoration(
-                              color: index == _currentPage
+                              color: index == selected
                                   ? palette.accent
                                   : palette.muted.withValues(alpha: .42),
                               borderRadius: BorderRadius.circular(4),
@@ -413,93 +415,56 @@ class _FeaturedCarouselState extends State<_FeaturedCarousel> {
   );
 }
 
-class _Hero extends StatelessWidget {
-  const _Hero({required this.story, required this.onWatch});
+class _FeaturedPoster extends StatelessWidget {
+  const _FeaturedPoster({
+    required this.story,
+    required this.selected,
+    required this.onTap,
+  });
 
   final Story story;
-  final VoidCallback onWatch;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final strings = AppLocalizations.of(context);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final wide = constraints.maxWidth >= 510;
-        final inset = wide ? 20.0 : 12.0;
-        final posterWidth = math.min(
-          (constraints.maxWidth - inset * 2) * .4,
-          (constraints.maxHeight - inset * 2) * (2 / 3),
-        );
-        return Material(
-          color: night,
-          shape: const RoundedRectangleBorder(
-            side: BorderSide(color: Color(0xff354456)),
-            borderRadius: BorderRadius.all(Radius.circular(20)),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onWatch,
-            child: Padding(
-              padding: EdgeInsets.all(inset),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: posterWidth,
-                    child: AspectRatio(
-                      aspectRatio: 2 / 3,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(11),
-                        child: StoryCover(
-                          story.image,
-                          placeholderColor: const Color(0xff304052),
-                        ),
-                      ),
-                    ),
+    return Semantics(
+      button: true,
+      label: selected
+          ? '${strings.discoverStartWatching}, ${story.title}'
+          : story.title,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: Material(
+        color: night,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            StoryCover(
+              story.image,
+              placeholder: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    story.title,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: heading(22).copyWith(color: Colors.white),
                   ),
-                  SizedBox(width: wide ? 24 : 14),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            story.title,
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                            style: heading(
-                              wide ? 32 : 24,
-                            ).copyWith(color: Colors.white),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          strings.discoverShortEpisodeCount(
-                            story.genre,
-                            story.episodes,
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xffd8e2ee),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        PrimaryButton(
-                          strings.discoverStartWatching,
-                          onWatch,
-                          icon: Icons.play_arrow_rounded,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
-        );
-      },
+            Material(
+              color: Colors.transparent,
+              child: InkWell(onTap: onTap),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -581,11 +546,13 @@ class _StoryCard extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
           ),
-          const SizedBox(height: 4),
-          Text(
-            strings.discoverEpisodeCount(story.genre, story.episodes),
-            style: TextStyle(fontSize: 10, color: Palette(context).muted),
-          ),
+          if (featured) ...[
+            const SizedBox(height: 4),
+            Text(
+              strings.discoverEpisodeTotal(story.episodes),
+              style: TextStyle(fontSize: 10, color: Palette(context).muted),
+            ),
+          ],
         ],
       ),
     );
@@ -593,10 +560,17 @@ class _StoryCard extends StatelessWidget {
 }
 
 class StoryTile extends StatelessWidget {
-  const StoryTile(this.story, {super.key, required this.onTap, this.episode});
+  const StoryTile(
+    this.story, {
+    super.key,
+    required this.onTap,
+    this.episode,
+    this.showGenre = true,
+  });
   final Story story;
   final VoidCallback onTap;
   final int? episode;
+  final bool showGenre;
 
   @override
   Widget build(BuildContext context) {
@@ -641,7 +615,12 @@ class StoryTile extends StatelessWidget {
                     ),
                     const SizedBox(height: 7),
                     Text(
-                      strings.discoverEpisodeCount(story.genre, story.episodes),
+                      showGenre
+                          ? strings.discoverEpisodeCount(
+                              story.genre,
+                              story.episodes,
+                            )
+                          : strings.discoverEpisodeTotal(story.episodes),
                       style: meta,
                     ),
                     const SizedBox(height: 7),

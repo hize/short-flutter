@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:storyframe/app_language.dart';
 import 'package:storyframe/catalog.dart';
 import 'package:storyframe/design.dart';
+import 'package:storyframe/discover.dart';
 import 'package:storyframe/l10n/app_localizations.dart';
 import 'package:storyframe/library.dart';
 import 'package:storyframe/main.dart';
@@ -77,6 +78,14 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Finder startWatching() => find.bySemanticsLabel(RegExp(r'^Start watching,'));
+
+  void expectDefaultNavigation({required bool visible}) {
+    for (final label in ['Discover', 'Recommend', 'Profile']) {
+      expect(find.text(label), visible ? findsOneWidget : findsNothing);
+    }
+  }
+
   testWidgets('startup controls tab order, initial tab and back target', (
     tester,
   ) async {
@@ -140,6 +149,86 @@ void main() {
     expect(find.text('Watch history'), findsOneWidget);
   });
 
+  testWidgets('navigation colors stay consistent across selected tabs', (
+    tester,
+  ) async {
+    ({Color foreground, Color background}) selectedColors(String title) {
+      final label = find.text(title);
+      final item = find.ancestor(
+        of: label,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Semantics && widget.properties.selected == true,
+        ),
+      );
+      expect(item, findsOneWidget);
+      final icon = find.descendant(of: item, matching: find.byType(Icon));
+      final foreground = tester.widget<Text>(label).style!.color!;
+      expect(tester.widget<Icon>(icon).color, foreground);
+
+      final background = tester
+          .element(item)
+          .findAncestorWidgetOfExactType<Material>()!
+          .color!;
+      final foregroundLuminance = foreground.computeLuminance();
+      final backgroundLuminance = background.computeLuminance();
+      final contrast =
+          (math.max(foregroundLuminance, backgroundLuminance) + .05) /
+          (math.min(foregroundLuminance, backgroundLuminance) + .05);
+      expect(contrast, greaterThanOrEqualTo(4.5));
+      return (foreground: foreground, background: background);
+    }
+
+    Future<void> showConfiguredNavigation(
+      List<Map<String, Object>> tabs,
+    ) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        app(
+          library,
+          startupConfiguration: Future.value(
+            StartupConfiguration.fromJson({'tabsV2': tabs}),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> expectSameColorsAcrossTabs(
+      ({Color foreground, Color background}) expected,
+    ) async {
+      expect(selectedColors('Discover'), expected);
+      for (final title in ['Recommend', 'Profile', 'Discover']) {
+        await tap(tester, find.text(title));
+        expect(selectedColors(title), expected);
+      }
+    }
+
+    await start(tester);
+    final light = selectedColors('Discover');
+    await tap(tester, find.text('Profile'));
+    await tap(tester, find.text('Dark appearance'));
+    expect(library.dark, isTrue);
+    expect(selectedColors('Profile').background, isNot(light.background));
+    await tap(tester, find.text('Dark appearance'));
+    expect(library.dark, isFalse);
+
+    await showConfiguredNavigation([
+      {'type': 'home', 'bottomTabColor': '#1F1F1F'},
+      {'type': 'recommend'},
+      {'type': 'my'},
+    ]);
+    await expectSameColorsAcrossTabs(light);
+
+    await showConfiguredNavigation([
+      for (final type in ['home', 'recommend', 'my'])
+        {'type': type, 'bottomTabColor': '#1F1F1F'},
+    ]);
+    final configured = selectedColors('Discover');
+    expect(configured.background, const Color(0xff1f1f1f));
+    await expectSameColorsAcrossTabs(configured);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('defaults to English and keeps the chosen app language', (
     tester,
   ) async {
@@ -174,6 +263,8 @@ void main() {
     await tap(tester, find.text('Descubrir'));
     await tap(tester, find.byTooltip('Buscar'));
     expect(find.text('Descubre historias'), findsOneWidget);
+    expect(find.text('Para ti'), findsNothing);
+    await tap(tester, find.byTooltip('Atrás'));
     await tap(tester, find.text('Para ti'));
     await tap(tester, find.text('Todos los episodios'));
     await tap(tester, find.text('Todos los episodios'));
@@ -258,7 +349,7 @@ void main() {
             strings.profileDarkAppearance,
             library.dark ? strings.profileOn : strings.profileOff,
           ),
-          (strings.profileClearCache, strings.profileCacheSize),
+          (strings.profileClearCache, '—'),
         ];
 
         for (final (label, value) in rows) {
@@ -285,35 +376,89 @@ void main() {
   testWidgets('Discover swipes and plays only cardItems in the carousel', (
     tester,
   ) async {
-    const first = Story('card-a', 'First carousel drama', 'Drama', 10, '');
-    const second = Story('card-b', 'Second carousel drama', 'Drama', 12, '');
-    const regular = Story(
-      'regular-a',
-      'Regular catalog drama',
-      'Drama',
-      14,
-      '',
-    );
+    final [first, second, last, regular] = stories.take(4).toList();
     await start(
       tester,
       application: app(
         library,
-        home: (_) async => page([regular], cardItems: [first, second]),
+        home: (_) async => page([regular], cardItems: [first, second, last]),
       ),
     );
     final carousel = find.byType(PageView);
     expect(carousel, findsOneWidget);
-    expect(find.text(first.title).hitTestable(), findsOneWidget);
-    expect(find.text(regular.title), findsOneWidget);
-    expect(
-      find.descendant(of: carousel, matching: find.text(regular.title)),
-      findsNothing,
+    final grid = find.ancestor(
+      of: find.text(regular.title),
+      matching: find.byType(Wrap),
     );
+    void expectAlignedEdges() {
+      final carouselBounds = tester.getRect(carousel);
+      final gridBounds = tester.getRect(grid);
+      expect(carouselBounds.left, closeTo(gridBounds.left, .1));
+      expect(carouselBounds.right, closeTo(gridBounds.right, .1));
+    }
 
-    await tester.drag(carousel, const Offset(-310, 0));
+    final viewport = tester.getRect(carousel);
+    expectAlignedEdges();
+    expect(
+      viewport.height,
+      lessThanOrEqualTo(tester.getSize(find.byType(Scaffold)).height / 3),
+    );
+    Finder poster(Story story) => find.descendant(
+      of: carousel,
+      matching: find.byWidgetPredicate(
+        (widget) => widget is StoryCover && widget.source == story.image,
+      ),
+    );
+    void expectCentered(Story story) {
+      expect(
+        tester.getCenter(poster(story)).dx,
+        closeTo(tester.getCenter(carousel).dx, .1),
+      );
+      expect(
+        find.bySemanticsLabel('Start watching, ${story.title}'),
+        findsOneWidget,
+      );
+    }
+
+    expect(find.text(regular.title), findsOneWidget);
+    expect(poster(regular), findsNothing);
+    expectCentered(first);
+    final center = tester.getRect(poster(first));
+    final left = tester.getRect(poster(last));
+    final right = tester.getRect(poster(second));
+    expect(left.left, lessThan(viewport.left));
+    expect(left.right, greaterThan(viewport.left));
+    expect(right.left, lessThan(viewport.right));
+    expect(right.right, greaterThan(viewport.right));
+    expect(center.height, greaterThan(left.height));
+    expect(center.height, greaterThan(right.height));
+
+    await tester.tapAt(left.intersect(viewport).center);
     await tester.pumpAndSettle();
-    expect(find.text(second.title).hitTestable(), findsOneWidget);
-    await tap(tester, find.text('Start watching').hitTestable());
+    expectCentered(last);
+    expect(library.history, isEmpty);
+
+    await tester.binding.setSurfaceSize(const Size(669, 951));
+    await tester.pumpAndSettle();
+    expectAlignedEdges();
+    expectCentered(last);
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    await tester.pumpAndSettle();
+    expectAlignedEdges();
+    expectCentered(last);
+
+    final fraction = tester
+        .widget<PageView>(carousel)
+        .controller!
+        .viewportFraction;
+    final swipe = Offset(-viewport.width * fraction * .85, 0);
+    await tester.drag(carousel, swipe);
+    await tester.pumpAndSettle();
+    expectCentered(first);
+    await tester.drag(carousel, swipe);
+    await tester.pumpAndSettle();
+    expectCentered(second);
+    await tap(tester, startWatching());
     expect(library.history.first, second.id);
     expect(find.text(second.title), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
@@ -342,7 +487,7 @@ void main() {
       ),
     );
     final list = find.byType(ListView);
-    expect(find.text('Start watching'), findsNothing);
+    expect(startWatching(), findsNothing);
     expect(offsets, [0]);
     await tester.drag(list, const Offset(0, -200));
     await tester.pumpAndSettle();
@@ -415,6 +560,17 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    void expectSearchToUseSafeArea() {
+      expectDefaultNavigation(visible: false);
+      expect(
+        tester.getBottomLeft(find.byType(SearchPage)).dy,
+        closeTo(
+          tester.view.physicalSize.height - tester.view.padding.bottom,
+          .1,
+        ),
+      );
+    }
+
     await display(
       const Size(466, 678),
       const FakeViewPadding(right: 102, bottom: 28),
@@ -428,6 +584,7 @@ void main() {
     await tap(tester, search);
     await tester.enterText(find.byType(TextField), 'rain');
     await tester.pumpAndSettle();
+    expectSearchToUseSafeArea();
 
     await display(
       const Size(669, 951),
@@ -435,25 +592,36 @@ void main() {
     );
     expect(find.text('rain'), findsOneWidget);
     expect(find.text('After the Rain'), findsOneWidget);
-    expect(tester.getCenter(watch).dy, greaterThan(820));
+    expectSearchToUseSafeArea();
 
     await display(
       const Size(951, 669),
       const FakeViewPadding(right: 102, bottom: 25),
     );
     expect(find.text('rain'), findsOneWidget);
-    expect(tester.getCenter(watch).dx, greaterThan(760));
-    expect(tester.getRect(watch).right, lessThanOrEqualTo(849));
-    expect(tester.getRect(find.byType(TextField)).right, lessThan(800));
+    expectSearchToUseSafeArea();
+    expect(
+      tester.getRect(find.byType(TextField)).right,
+      lessThanOrEqualTo(849),
+    );
 
     await display(
       const Size(951, 669),
       const FakeViewPadding(left: 102, bottom: 25),
     );
+    expectSearchToUseSafeArea();
+    expect(
+      tester.getRect(find.byType(TextField)).left,
+      greaterThanOrEqualTo(102),
+    );
+    expect(find.text('After the Rain'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expectDefaultNavigation(visible: true);
+    expect(search, findsOneWidget);
     expect(tester.getRect(watch).left, greaterThanOrEqualTo(102));
     expect(tester.getCenter(watch).dx, lessThan(190));
-    expect(tester.getRect(find.byType(TextField)).left, greaterThan(180));
-    expect(find.text('After the Rain'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
@@ -532,39 +700,81 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('fills the unfolded Duo with cover art and insets controls', (
+  testWidgets('fills the Duo playback area inside side status bars', (
     tester,
   ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(466, 678);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetPadding);
     addTearDown(tester.view.resetViewPadding);
-    await tester.pumpWidget(app(library));
-    await tester.pumpAndSettle();
-    await tap(tester, find.text('Start watching'));
 
-    const unfolded = Size(669, 951);
-    const safe = FakeViewPadding(left: 17, top: 50, right: 30, bottom: 30);
-    tester.view.physicalSize = unfolded;
-    tester.view.padding = safe;
-    tester.view.viewPadding = safe;
-    await tester.pumpAndSettle();
+    void display(Size size, FakeViewPadding safe) {
+      tester.view.physicalSize = size;
+      tester.view.padding = safe;
+      tester.view.viewPadding = safe;
+    }
 
     final cover = find.descendant(
       of: find.byType(StoryPlayer),
       matching: find.byType(StoryCover),
     );
-    expect(tester.getRect(cover), Offset.zero & unfolded);
-    expect(tester.widget<StoryCover>(cover).fit, BoxFit.cover);
+    final progress = find.byWidgetPredicate(
+      (widget) =>
+          widget is Semantics && widget.properties.label == 'Preview progress',
+    );
+
+    void expectViewport(Size size, FakeViewPadding safe) {
+      final viewport = Rect.fromLTRB(
+        safe.left,
+        0,
+        size.width - safe.right,
+        size.height,
+      );
+      expect(tester.getRect(cover), viewport);
+      expect(tester.widget<StoryCover>(cover).fit, BoxFit.cover);
+      final progressBounds = tester.getRect(progress);
+      expect(progressBounds.left, viewport.left);
+      expect(progressBounds.right, viewport.right);
+      expect(progressBounds.bottom, viewport.bottom);
+    }
+
+    const folded = Size(466, 678);
+    const foldedSafe = FakeViewPadding(right: 102, bottom: 28);
+    display(folded, foldedSafe);
+    await tester.pumpWidget(app(library));
+    await tester.pumpAndSettle();
+    await tap(tester, startWatching());
+    expectViewport(folded, foldedSafe);
+
+    const unfolded = Size(669, 951);
+    const unfoldedSafe = FakeViewPadding(
+      left: 17,
+      top: 50,
+      right: 30,
+      bottom: 30,
+    );
+    display(unfolded, unfoldedSafe);
+    await tester.pumpAndSettle();
+    expectViewport(unfolded, unfoldedSafe);
 
     expect(find.byIcon(Icons.list_rounded), findsNothing);
     final back = tester.getRect(find.bySemanticsLabel('Back'));
     final episodes = tester.getRect(find.bySemanticsLabel('Episodes'));
-    expect(back.left, greaterThanOrEqualTo(safe.left));
-    expect(back.top, greaterThanOrEqualTo(safe.top));
-    expect(episodes.right, lessThanOrEqualTo(unfolded.width - safe.right));
+    expect(back.left, greaterThanOrEqualTo(unfoldedSafe.left));
+    expect(back.top, greaterThanOrEqualTo(unfoldedSafe.top));
+    expect(
+      episodes.right,
+      lessThanOrEqualTo(unfolded.width - unfoldedSafe.right),
+    );
+
+    const rotated = Size(951, 669);
+    const rotatedSafe = FakeViewPadding(left: 102, bottom: 25);
+    display(rotated, rotatedSafe);
+    await tester.pumpAndSettle();
+    expectViewport(rotated, rotatedSafe);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -574,7 +784,7 @@ void main() {
     await start(tester);
     await tester.binding.setSurfaceSize(const Size(466, 678));
     await tester.pumpAndSettle();
-    await tap(tester, find.text('Start watching'));
+    await tap(tester, startWatching());
     await tap(tester, find.text('All episodes'));
     await tester.binding.setSurfaceSize(const Size(669, 951));
     await tester.pumpAndSettle();
@@ -604,7 +814,7 @@ void main() {
           },
         ),
       );
-      await tap(tester, find.text('Start watching'));
+      await tap(tester, startWatching());
       expect(requested, [('demo:0', 1)]);
       await tap(tester, find.text('All episodes'));
       final lockedEpisode = find.bySemanticsLabel('Episode 7, locked');
@@ -671,7 +881,7 @@ void main() {
       expect(find.ancestor(of: label, matching: backgrounds), findsNothing);
     }
 
-    await tapWhileLoading(find.text('Start watching'));
+    await tapWhileLoading(startWatching());
     expectEpisodeHeader('01');
     await tapWhileLoading(find.text('All episodes'));
     expect(find.text('Current episode 1'), findsOneWidget);
@@ -740,7 +950,7 @@ void main() {
         },
       ),
     );
-    await tap(tester, find.text('Start watching'));
+    await tap(tester, startWatching());
     await tester.tap(find.text('Next'));
     await tester.pump();
     expect(offsets, [0, 1]);
@@ -793,16 +1003,16 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('filters titles and returns to the original search', (
+  testWidgets('omits home categories and preserves title and genre search', (
     tester,
   ) async {
     await start(tester);
-    await tap(tester, find.text('Mystery'));
-    expect(find.text('Mystery stories'), findsOneWidget);
-    expect(find.text('The Last Secret'), findsOneWidget);
-    expect(find.text('The Other Side of Us'), findsNothing);
-    await tester.drag(find.byType(ListView).first, const Offset(0, 550));
-    await tester.pumpAndSettle();
+    expect(find.text('Find your mood'), findsNothing);
+    expect(find.text('Mystery'), findsNothing);
+    expect(find.textContaining('Romance ·'), findsNothing);
+    expect(find.textContaining('Drama ·'), findsNothing);
+    expect(find.text('A Second First Kiss'), findsWidgets);
+    expect(find.text('The Other Side of Us'), findsOneWidget);
     await tap(tester, find.byTooltip('Search'));
     expect(find.text('Discover stories'), findsOneWidget);
     const query = '  rOmAnCe   RAIN  ';
@@ -902,7 +1112,10 @@ void main() {
     await tap(tester, find.text('Profile'));
     await tap(tester, find.text('Watch history'));
     expect(find.textContaining('Your watch history is empty.'), findsOneWidget);
+    expectDefaultNavigation(visible: false);
     await tap(tester, find.byTooltip('Back'));
+    expect(find.byType(Profile), findsOneWidget);
+    expectDefaultNavigation(visible: true);
     await tap(tester, find.text('My list'));
     expect(find.textContaining('Your list is empty.'), findsOneWidget);
     await tap(tester, find.text('Discover'));
@@ -923,8 +1136,16 @@ void main() {
     await tap(tester, find.text('VIEW ALL'));
     expect(find.text('Watch history'), findsOneWidget);
     expect(find.text('Resume episode 5'), findsOneWidget);
+    expectDefaultNavigation(visible: false);
+    await tap(tester, find.text('After the Rain'));
+    expect(find.text('EPISODE 05'), findsOneWidget);
+    await tap(tester, find.bySemanticsLabel('Back'));
+    expect(find.text('Watch history'), findsOneWidget);
+    expectDefaultNavigation(visible: false);
     await tap(tester, find.byTooltip('Back'));
-    expect(find.text('Make it yours.'), findsOneWidget);
+    expect(find.text('Continue watching'), findsOneWidget);
+    expectDefaultNavigation(visible: true);
+    await tap(tester, find.text('Profile'));
     await tap(tester, find.text('My list'));
     expect(find.text('After the Rain'), findsOneWidget);
     await tap(tester, find.text('Discover'));
@@ -988,7 +1209,7 @@ void main() {
     await tap(tester, find.text('Dark appearance'));
     expect(library.dark, isTrue);
     await tap(tester, find.text('Discover'));
-    await tap(tester, find.text('Start watching'));
+    await tap(tester, startWatching());
     await tap(tester, find.text('All episodes'));
 
     final current = find.text('Current episode 1');

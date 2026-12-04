@@ -38,7 +38,7 @@ iOS 真机安装需要配置开发团队和签名。在 Xcode 27.1 Device Hub �
 
 Plus 套餐预览由构建参数 `STORYFRAME_ENABLE_PLUS` 控制，默认关闭。使用 `flutter run --dart-define=STORYFRAME_ENABLE_PLUS=true` 可以查看原有订阅预览。
 
-Feedback、缓存操作与政策入口保留原型预览行为。
+个人中心可查看并清理应用的磁盘缓存和 Flutter 图片缓存。Feedback 与政策入口仍为原型预览。
 
 ## 事件上报
 

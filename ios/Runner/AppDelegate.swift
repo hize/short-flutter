@@ -26,6 +26,18 @@ import UIKit
       name: "shortflick/lifecycle",
       binaryMessenger: messenger
     )
+    let cacheChannel = FlutterMethodChannel(name: "shortflick/cache", binaryMessenger: messenger)
+    cacheChannel.setMethodCallHandler { call, result in
+      guard call.method == "getDirectory" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      guard let path = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.path else {
+        result(FlutterError(code: "cache_unavailable", message: "Cache directory is unavailable.", details: nil))
+        return
+      }
+      result(path)
+    }
     let adMixChannel = FlutterMethodChannel(
       name: "com.shortflick.playlets/topon_mix",
       binaryMessenger: messenger

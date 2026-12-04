@@ -68,21 +68,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get discoverViewAll => 'VIEW ALL';
 
   @override
-  String get discoverFindYourMood => 'Find your mood';
-
-  @override
-  String get discoverMadeForYou => 'MADE FOR YOU';
-
-  @override
-  String get discoverAllGenres => 'All';
-
-  @override
   String get discoverStoriesForYou => 'Stories for you';
-
-  @override
-  String discoverGenreStories(String genre) {
-    return '$genre stories';
-  }
 
   @override
   String get discoverCuratedDaily => 'CURATED DAILY';
@@ -91,8 +77,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get discoverEditorsPick => 'EDITOR\'S PICK';
 
   @override
-  String discoverShortEpisodeCount(String genre, int count) {
-    return '$genre · $count short episodes';
+  String discoverEpisodeTotal(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count episodes',
+      one: '$count episode',
+    );
+    return '$_temp0';
   }
 
   @override
@@ -296,10 +288,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get profileClearCache => 'Clear cache';
 
   @override
-  String get profileCacheSize => '24 MB';
+  String get profileCacheClearing => 'Clearing…';
 
   @override
-  String get profileCacheCleared => 'Cache cleared · preview';
+  String get profileCacheCleared => 'Cache cleared';
+
+  @override
+  String get profileCacheClearFailed => 'Couldn\'t clear the cache. Try again.';
 
   @override
   String get profileHelpFeedback => 'Help & feedback';

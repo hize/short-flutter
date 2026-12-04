@@ -313,7 +313,6 @@ class _ShellState extends State<_Shell> {
   bool _usedNavigation = false;
   ProfilePage? _profilePage;
   bool _searching = false;
-  String _genre = 'All';
   final _query = TextEditingController();
   late var _home = _CatalogSection(widget.loadHome);
   late var _feed = _CatalogSection(widget.loadFeed);
@@ -337,7 +336,6 @@ class _ShellState extends State<_Shell> {
     if (oldWidget.language == widget.language) return;
     _home = _CatalogSection(widget.loadHome);
     _feed = _CatalogSection(widget.loadFeed);
-    _genre = 'All';
     _feedIndex = 0;
     unawaited(_load(_home));
     if (_tab == AppTab.watch) unawaited(_load(_feed));
@@ -427,7 +425,6 @@ class _ShellState extends State<_Shell> {
   void _showProfilePage(ProfilePage page) {
     _usedNavigation = true;
     setState(() {
-      if (_configuration.tabs.contains(AppTab.profile)) _tab = AppTab.profile;
       _profilePage = page;
       _searching = false;
     });
@@ -441,6 +438,7 @@ class _ShellState extends State<_Shell> {
   }
 
   void _closePage() {
+    FocusScope.of(context).unfocus();
     setState(() {
       _profilePage = null;
       _searching = false;
@@ -630,10 +628,8 @@ class _ShellState extends State<_Shell> {
       body = DiscoverPage(
         catalog: _home.stories,
         cardItems: _home.cardItems,
-        genre: _genre,
         continueStory: recent,
         continueEpisode: recent == null ? null : library.episodeFor(recent.id),
-        onFilter: (genre) => setState(() => _genre = genre),
         onStory: _openPlayer,
         onSearch: _openSearch,
         onHistory: () => _showProfilePage(ProfilePage.history),
@@ -645,9 +641,11 @@ class _ShellState extends State<_Shell> {
     }
 
     final nested = _profilePage != null || _searching;
+    final hideNavigation = _searching || _profilePage == ProfilePage.history;
     final media = MediaQuery.of(context);
     final insets = media.viewPadding;
     final sideNavigation =
+        !hideNavigation &&
         Theme.of(context).platform == TargetPlatform.iOS &&
         media.size.width > media.size.height &&
         media.size.width - insets.horizontal >= 640 &&
@@ -662,9 +660,11 @@ class _ShellState extends State<_Shell> {
       selected: selected,
       onSelect: _switchTab,
       edge: edge,
-      background: _configuration.tabColors[selected],
+      background: _configuration.navigationBackground,
     );
-    final content = showingFeed ? body : SafeArea(bottom: false, child: body);
+    final content = showingFeed
+        ? body
+        : SafeArea(bottom: hideNavigation, child: body);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlayStyle,
       child: PopScope(
@@ -696,7 +696,9 @@ class _ShellState extends State<_Shell> {
               if (edge == _NavigationEdge.right) navigation,
             ],
           ),
-          bottomNavigationBar: sideNavigation ? null : navigation,
+          bottomNavigationBar: hideNavigation || sideNavigation
+              ? null
+              : navigation,
         ),
       ),
     );
@@ -720,12 +722,27 @@ class _NavigationBar extends StatelessWidget {
   final _NavigationEdge edge;
   final Color? background;
 
+  Color _selectedForeground(Color surface, Palette palette) {
+    final accent = palette.dark ? lime : const Color(0xff61712f);
+    final backgroundLuminance = surface.computeLuminance() + .05;
+    final accentLuminance = accent.computeLuminance() + .05;
+    final contrast =
+        math.max(backgroundLuminance, accentLuminance) /
+        math.min(backgroundLuminance, accentLuminance);
+    if (contrast >= 4.5) return accent;
+
+    final whiteContrast = 1.05 / backgroundLuminance;
+    final blackContrast = backgroundLuminance / .05;
+    return whiteContrast >= blackContrast ? Colors.white : Colors.black;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final color = background;
-    final palette = color == null
-        ? Palette(context)
-        : Palette.forBrightness(ThemeData.estimateBrightnessForColor(color));
+    final color = background ?? (Palette(context).dark ? night : Colors.white);
+    final palette = Palette.forBrightness(
+      ThemeData.estimateBrightnessForColor(color),
+    );
+    final activeColor = _selectedForeground(color, palette);
     final strings = AppLocalizations.of(context);
     final side = edge != _NavigationEdge.bottom;
     final itemHeight = math.max(
@@ -755,47 +772,45 @@ class _NavigationBar extends StatelessWidget {
         ),
       },
     );
-    final buttons = [
-      for (final (tab, icon, label) in destinations)
-        Semantics(
-          button: true,
-          selected: selected == tab,
-          child: InkWell(
-            onTap: () => onSelect(tab),
-            child: SizedBox(
-              height: itemHeight,
-              width: double.infinity,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      icon,
-                      size: 21,
-                      color: selected == tab ? palette.accent : palette.muted,
+    final buttons = destinations.map((destination) {
+      final (tab, icon, label) = destination;
+      final active = selected == tab;
+      final foreground = active ? activeColor : palette.muted;
+      return Semantics(
+        button: true,
+        selected: active,
+        child: InkWell(
+          onTap: () => onSelect(tab),
+          child: SizedBox(
+            height: itemHeight,
+            width: double.infinity,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, size: 21, color: foreground),
+                  const SizedBox(height: 3),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: foreground,
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: selected == tab ? palette.text : palette.muted,
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
         ),
-    ];
+      );
+    }).toList();
     final border = BorderSide(color: palette.line);
     return Material(
-      color: color ?? (palette.dark ? night : Colors.white),
+      color: color,
       child: DecoratedBox(
         decoration: BoxDecoration(
           border: switch (edge) {

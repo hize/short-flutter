@@ -209,35 +209,11 @@ abstract class AppLocalizations {
   /// **'VIEW ALL'**
   String get discoverViewAll;
 
-  /// No description provided for @discoverFindYourMood.
-  ///
-  /// In en, this message translates to:
-  /// **'Find your mood'**
-  String get discoverFindYourMood;
-
-  /// No description provided for @discoverMadeForYou.
-  ///
-  /// In en, this message translates to:
-  /// **'MADE FOR YOU'**
-  String get discoverMadeForYou;
-
-  /// No description provided for @discoverAllGenres.
-  ///
-  /// In en, this message translates to:
-  /// **'All'**
-  String get discoverAllGenres;
-
   /// No description provided for @discoverStoriesForYou.
   ///
   /// In en, this message translates to:
   /// **'Stories for you'**
   String get discoverStoriesForYou;
-
-  /// No description provided for @discoverGenreStories.
-  ///
-  /// In en, this message translates to:
-  /// **'{genre} stories'**
-  String discoverGenreStories(String genre);
 
   /// No description provided for @discoverCuratedDaily.
   ///
@@ -251,11 +227,11 @@ abstract class AppLocalizations {
   /// **'EDITOR\'S PICK'**
   String get discoverEditorsPick;
 
-  /// No description provided for @discoverShortEpisodeCount.
+  /// No description provided for @discoverEpisodeTotal.
   ///
   /// In en, this message translates to:
-  /// **'{genre} · {count} short episodes'**
-  String discoverShortEpisodeCount(String genre, int count);
+  /// **'{count, plural, one{{count} episode} other{{count} episodes}}'**
+  String discoverEpisodeTotal(int count);
 
   /// No description provided for @discoverStartWatching.
   ///
@@ -587,17 +563,23 @@ abstract class AppLocalizations {
   /// **'Clear cache'**
   String get profileClearCache;
 
-  /// No description provided for @profileCacheSize.
+  /// No description provided for @profileCacheClearing.
   ///
   /// In en, this message translates to:
-  /// **'24 MB'**
-  String get profileCacheSize;
+  /// **'Clearing…'**
+  String get profileCacheClearing;
 
   /// No description provided for @profileCacheCleared.
   ///
   /// In en, this message translates to:
-  /// **'Cache cleared · preview'**
+  /// **'Cache cleared'**
   String get profileCacheCleared;
+
+  /// No description provided for @profileCacheClearFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t clear the cache. Try again.'**
+  String get profileCacheClearFailed;
 
   /// No description provided for @profileHelpFeedback.
   ///
