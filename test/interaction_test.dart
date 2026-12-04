@@ -233,17 +233,21 @@ void main() {
     tester,
   ) async {
     final dispatcher = tester.binding.platformDispatcher;
-    dispatcher.localesTestValue = const [Locale('es', 'MX')];
+    dispatcher.localesTestValue = const [Locale('tr', 'TR')];
     addTearDown(dispatcher.clearLocalesTestValue);
     final homeLanguages = <AppLanguage>[];
     final feedLanguages = <AppLanguage>[];
+    const turkishStory = Story('tr-story', 'Işıltılı Şehir', 'Dram', 24, '');
     await start(
       tester,
       application: app(
         library,
         home: (_) async {
           homeLanguages.add(library.language);
-          return page(stories);
+          return page([
+            ...stories,
+            if (library.language == AppLanguage.turkish) turkishStory,
+          ]);
         },
         feed: (_) async {
           feedLanguages.add(library.language);
@@ -282,6 +286,22 @@ void main() {
     expect(find.text('Descobrir'), findsOneWidget);
     await tap(tester, find.text('Para você'));
     expect(find.text('Todos os episódios'), findsOneWidget);
+
+    final turkish = lookupAppLocalizations(const Locale('tr'));
+    await tap(tester, find.text('Perfil'));
+    await tap(tester, find.text('Idioma'));
+    await tap(tester, find.text('Türkçe'));
+    expect(library.language, AppLanguage.turkish);
+    expect(find.text(turkish.profileLanguage), findsOneWidget);
+    await tap(tester, find.text(turkish.navigationDiscover));
+    await tap(tester, find.byTooltip(turkish.searchButton));
+    expect(find.text(turkish.searchTitle), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'IŞILTILI ŞEHİR');
+    await tester.pumpAndSettle();
+    expect(find.text(turkishStory.title), findsOneWidget);
+    await tap(tester, find.byTooltip(turkish.navigationBack));
+    await tap(tester, find.text(turkish.navigationRecommend));
+    expect(find.text(turkish.playerAllEpisodes), findsOneWidget);
     expect(homeLanguages, AppLanguage.values);
     expect(feedLanguages, AppLanguage.values);
 
@@ -290,9 +310,10 @@ void main() {
     final restored = Library(preferences);
     await tester.pumpWidget(app(restored));
     await tester.pumpAndSettle();
-    expect(find.text('Descobrir'), findsOneWidget);
+    expect(restored.language, AppLanguage.turkish);
+    expect(find.text(turkish.navigationDiscover), findsOneWidget);
     expect(
-      Theme.of(tester.element(find.byTooltip('Buscar'))).brightness,
+      Theme.of(tester.element(find.byTooltip(turkish.searchButton))).brightness,
       Brightness.dark,
     );
     await tester.pumpWidget(const SizedBox());

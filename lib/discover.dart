@@ -656,18 +656,23 @@ class SearchPage extends StatelessWidget {
   final Widget? footer;
 
   static final _whitespace = RegExp(r'\s+');
+  static final _turkishI = RegExp('[İı]');
 
   @override
   Widget build(BuildContext context) {
     final palette = Palette(context);
     final strings = AppLocalizations.of(context);
-    final normalizedQuery = query.text.trim().toLowerCase();
+    final turkish = Localizations.localeOf(context).languageCode == 'tr';
+    String normalize(String value) =>
+        (turkish ? value.replaceAll(_turkishI, 'i') : value).toLowerCase();
+
+    final normalizedQuery = normalize(query.text.trim());
     final exploring = normalizedQuery.isEmpty;
     final terms = exploring
         ? const <String>[]
         : normalizedQuery.split(_whitespace);
     final matches = catalog.where((story) {
-      final searchable = '${story.title} ${story.genre}'.toLowerCase();
+      final searchable = normalize('${story.title} ${story.genre}');
       return terms.every(searchable.contains);
     }).toList();
 
