@@ -40,6 +40,8 @@ class AppReporting {
   static const _batchSize = 10;
   static const _flushDelay = Duration(seconds: 10);
   static const _uploadTimeout = Duration(seconds: 20);
+  static const _feedbackEvent = 'feedbackContent';
+  static const _feedbackAction = 'click';
   static const _eventNames = {
     'enterFore',
     'enterBack',
@@ -147,6 +149,31 @@ class AppReporting {
     _schedulePageReports();
   }
 
+  bool submitFeedback({
+    required String topic,
+    required String content,
+    String? email,
+  }) {
+    if (_disposed ||
+        _phase == _AppPhase.initial ||
+        _phase == _AppPhase.detached) {
+      return false;
+    }
+    final context = _feedbackContext({
+      'topic': topic,
+      'content': content,
+      'email': ?email,
+    });
+    if (context == null) return false;
+    final accepted = _enqueue(
+      _feedbackEvent,
+      action: _feedbackAction,
+      context: context,
+    );
+    if (accepted) unawaited(flush());
+    return accepted;
+  }
+
   Future<void> flush() {
     _scheduledFlush?.cancel();
     _scheduledFlush = null;
@@ -172,22 +199,23 @@ class AppReporting {
     _uptime.stop();
   }
 
-  void _enqueue(
+  bool _enqueue(
     String event, {
     String action = 'lifecycle',
     Map<String, Object?> context = const {},
   }) {
     if (_pending.length >= _queueLimit) {
-      final oldestNonLifecycle = _pending.indexWhere(
+      var oldest = _pending.indexWhere(
         (pending) =>
-            pending['action'] != 'lifecycle' ||
-            pending['event'] == 'viewAppear',
+            _isDisposableTelemetry(pending['event'], pending['action']),
       );
-      if (oldestNonLifecycle < 0 &&
-          (action != 'lifecycle' || event == 'viewAppear')) {
-        return;
+      if (oldest < 0 && !_isDisposableTelemetry(event, action)) {
+        oldest = _pending.indexWhere(
+          (pending) => pending['event'] != _feedbackEvent,
+        );
       }
-      _pending.removeAt(oldestNonLifecycle < 0 ? 0 : oldestNonLifecycle);
+      if (oldest < 0) return false;
+      _pending.removeAt(oldest);
     }
     final clock = _uptime.elapsedMilliseconds;
     _pending.add(
@@ -204,6 +232,7 @@ class AppReporting {
       }),
     );
     _persist();
+    return true;
   }
 
   void _scheduleFlush(Duration delay) {
@@ -275,8 +304,13 @@ class AppReporting {
 
   static int _nowSeconds() => DateTime.now().millisecondsSinceEpoch ~/ 1000;
 
+  static bool _isDisposableTelemetry(Object? event, Object? action) =>
+      event != _feedbackEvent &&
+      (action != 'lifecycle' || event == 'viewAppear');
+
   static bool _isAdEvent(Object? event, Object? action) =>
       event is String &&
+      event != _feedbackEvent &&
       _adActions.contains(action) &&
       !_eventNames.contains(event) &&
       _adEventName.hasMatch(event);
@@ -295,6 +329,28 @@ class AppReporting {
     return Map.unmodifiable(context);
   }
 
+  static Map<String, Object?>? _feedbackContext(Object? raw) {
+    if (raw is! Map) return null;
+    final topic = raw['topic'];
+    final content = raw['content'];
+    final email = raw['email'];
+    if (topic is! String ||
+        content is! String ||
+        (email != null && email is! String)) {
+      return null;
+    }
+    final trimmedTopic = topic.trim();
+    final trimmedContent = content.trim();
+    final trimmedEmail = (email as String?)?.trim();
+    if (trimmedTopic.isEmpty || trimmedContent.isEmpty) return null;
+    return Map.unmodifiable({
+      'topic': trimmedTopic,
+      'content': trimmedContent,
+      if (trimmedEmail != null && trimmedEmail.isNotEmpty)
+        'email': trimmedEmail,
+    });
+  }
+
   static Iterable<Map<String, Object?>> _restore(Object? raw) sync* {
     if (raw is! String) return;
     final Object? decoded;
@@ -309,17 +365,25 @@ class AppReporting {
       if (item is! Map<String, dynamic>) continue;
       final event = item['event'];
       final action = item['action'];
-      final isLifecycle = action == 'lifecycle' && _eventNames.contains(event);
       final page = item['page'];
       final previous = item['refer'];
-      if ((!isLifecycle && !_isAdEvent(event, action)) ||
-          !_pageNames.contains(page) ||
+      if (!_pageNames.contains(page) ||
           item['pageSession'] is! int ||
           item['pageTime'] is! int ||
           item['clock'] is! int ||
           item['localtime'] is! int) {
         continue;
       }
+      final context = switch (action) {
+        _feedbackAction when event == _feedbackEvent => _feedbackContext(
+          item['context'],
+        ),
+        'lifecycle' when _eventNames.contains(event) =>
+          const <String, Object?>{},
+        _ when _isAdEvent(event, action) => _adContext(item['context']),
+        _ => null,
+      };
+      if (context == null) continue;
       yield Map.unmodifiable({
         'event': event,
         'action': action,
@@ -329,7 +393,7 @@ class AppReporting {
         'pageTime': item['pageTime'],
         'clock': item['clock'],
         'localtime': item['localtime'],
-        'context': isLifecycle ? const {} : _adContext(item['context']),
+        'context': context,
       });
     }
   }

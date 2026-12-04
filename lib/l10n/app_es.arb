@@ -87,11 +87,8 @@
   "profileAboutTitle": "Historias que merecen un momento.",
   "profileAboutBody": "Dramas cortos para donde te lleve la vida.",
   "profilePrivacyPolicy": "Política de privacidad",
-  "profilePrivacyPreview": "Política de privacidad · vista previa",
-  "profileTerms": "Términos del servicio",
-  "profileTermsPreview": "Términos del servicio · vista previa",
+  "profileTerms": "Acuerdo de usuario",
   "profileVersion": "Versión",
-  "profilePrototype": "Prototipo",
   "profileHistoryIntro": "Continúa justo donde te quedaste.",
   "profileListIntro": "Tus historias favoritas, todas en un mismo lugar.",
   "profileHistoryEmpty": "Tu historial está vacío. Empieza una historia para verla aquí.",
@@ -113,7 +110,8 @@
   "profileFeedbackPlayback": "Problema de reproducción",
   "profileFeedbackBilling": "Suscripción y facturación",
   "profileFeedbackOther": "Otro",
-  "profileFeedbackToast": "Vista previa · comentarios no enviados",
+  "profileFeedbackToast": "Gracias por tus comentarios.",
+  "profileFeedbackFailed": "No se pudieron enviar tus comentarios. Inténtalo de nuevo.",
   "profileFeedbackTitle": "Te escuchamos.",
   "profileFeedbackIntro": "Cuéntanos qué podemos mejorar.",
   "profileFeedbackTopic": "Tema",
@@ -123,6 +121,5 @@
   "profileFeedbackEmail": "Correo electrónico (opcional)",
   "profileFeedbackEmailHint": "Para recibir una respuesta",
   "profileFeedbackEmailInvalid": "Introduce un correo electrónico válido.",
-  "profileFeedbackSubmit": "Enviar comentarios",
-  "profileFeedbackDisclaimer": "Solo vista previa. Los comentarios no se envían ni se guardan."
+  "profileFeedbackSubmit": "Enviar comentarios"
 }

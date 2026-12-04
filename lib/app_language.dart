@@ -13,10 +13,6 @@ enum AppLanguage {
 
   String get code => locale.languageCode;
 
-  static AppLanguage fromCode(Object? code) => switch (code) {
-    'es' => spanish,
-    'pt' => portuguese,
-    'tr' => turkish,
-    _ => english,
-  };
+  static AppLanguage? fromCode(Object? code) =>
+      values.where((language) => language.code == code).firstOrNull;
 }

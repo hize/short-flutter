@@ -8,6 +8,7 @@ import 'package:pointycastle/export.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_language.dart';
+import 'app_version.dart';
 
 const ndpEnabled = bool.fromEnvironment(
   'STORYFRAME_ENABLE_NDP',
@@ -16,7 +17,7 @@ const ndpEnabled = bool.fromEnvironment(
 
 const _host = 'api.shortplaylets.com';
 const _package = 'com.shortflick.playlets';
-const _version = '1.0.0.1';
+const _version = '$appReleaseVersion.$appBuildNumber';
 const _timeout = Duration(seconds: 12);
 const _reportTimeout = Duration(seconds: 15);
 const _reportPath = '/reports/v3/public';
@@ -46,18 +47,21 @@ class NdpClient {
   final _random = Random.secure();
   late final Future<String> _installationId = _loadInstallationId();
 
+  AppLanguage get language => _selectedLanguage?.call() ?? AppLanguage.english;
+
   Future<Map<String, dynamic>> get(
     String path,
-    Map<String, String> query,
-  ) async {
+    Map<String, String> query, {
+    AppLanguage? language,
+  }) async {
     if (!path.startsWith('/') || path.startsWith('//')) {
       throw ArgumentError.value(path, 'path', 'Use an absolute API path.');
     }
-    final language = _selectedLanguage?.call() ?? AppLanguage.english;
+    final requestLanguage = language ?? this.language;
     final uuid = await _installationId;
     final iv = _sessionIv();
     final cipher = _NdpCipher(uuid, iv);
-    final metadata = jsonEncode(_metadata(uuid, language));
+    final metadata = jsonEncode(_metadata(uuid, requestLanguage));
     final original = Uri.https(_host, path, query.isEmpty ? null : query);
     final route = original.hasQuery
         ? '${original.path}?${Uri.decodeQueryComponent(original.query)}'

@@ -87,11 +87,8 @@
   "profileAboutTitle": "Vakit ayırmaya değer hikâyeler.",
   "profileAboutBody": "Nereye gidersen git, kısa diziler yanında.",
   "profilePrivacyPolicy": "Gizlilik politikası",
-  "profilePrivacyPreview": "Gizlilik politikası · ön izleme",
-  "profileTerms": "Hizmet koşulları",
-  "profileTermsPreview": "Hizmet koşulları · ön izleme",
+  "profileTerms": "Kullanıcı Sözleşmesi",
   "profileVersion": "Sürüm",
-  "profilePrototype": "Prototip",
   "profileHistoryIntro": "Kaldığın yerden devam et.",
   "profileListIntro": "En sevdiğin diziler bir arada.",
   "profileHistoryEmpty": "İzleme geçmişin boş. Burada görmek için bir dizi izlemeye başla.",
@@ -113,7 +110,8 @@
   "profileFeedbackPlayback": "Oynatma sorunu",
   "profileFeedbackBilling": "Abonelik ve faturalandırma",
   "profileFeedbackOther": "Diğer",
-  "profileFeedbackToast": "Ön izleme · geri bildirim gönderilmedi",
+  "profileFeedbackToast": "Geri bildirimin için teşekkürler.",
+  "profileFeedbackFailed": "Geri bildirim gönderilemedi. Tekrar dene.",
   "profileFeedbackTitle": "Seni dinliyoruz.",
   "profileFeedbackIntro": "Neyi daha iyi yapabileceğimizi bize anlat.",
   "profileFeedbackTopic": "Konu",
@@ -123,6 +121,5 @@
   "profileFeedbackEmail": "E-posta (isteğe bağlı)",
   "profileFeedbackEmailHint": "Sana yanıt verebilmemiz için",
   "profileFeedbackEmailInvalid": "Geçerli bir e-posta adresi gir.",
-  "profileFeedbackSubmit": "Geri bildirimi gönder",
-  "profileFeedbackDisclaimer": "Yalnızca ön izleme. Geri bildirim gönderilmez veya kaydedilmez."
+  "profileFeedbackSubmit": "Geri bildirimi gönder"
 }

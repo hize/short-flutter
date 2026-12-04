@@ -1,5 +1,8 @@
+import 'dart:math' show Random;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:storyframe/app_language.dart';
 import 'package:storyframe/catalog.dart';
 import 'package:storyframe/ndp.dart';
 import 'package:storyframe/story.dart';
@@ -54,27 +57,71 @@ void main() {
 
       expect(transport.path, '/overseas/dramas/listhwapp/public');
       expect(transport.query, {'offset': '0', 'limit': '20', 'type': '10'});
-      expect(page.cardItems.map((story) => story.id), [
-        'featured-1',
-        'card-only',
-      ]);
-      expect(page.stories.map((story) => story.id), ['featured-1', '9002']);
+      expect(
+        page.cardItems.map((story) => story.id),
+        unorderedEquals(['featured-1', 'card-only']),
+      );
+      expect(
+        page.stories.map((story) => story.id),
+        unorderedEquals(['featured-1', '9002']),
+      );
       expect(page.nextOffset, 20);
       expect(page.hasMore, isTrue);
 
-      final featured = page.cardItems.first;
+      final featured = page.cardItems.singleWhere(
+        (story) => story.id == 'featured-1',
+      );
       expect(featured.title, 'Featured Story');
       expect(featured.episodes, 36);
       expect(featured.genre, 'Period drama');
       expect(featured.originId, '9001');
       expect(featured.description, 'A family secret.');
       expect(featured.image, 'https://covers.example.test/featured.jpg');
-      expect(page.stories.first.title, 'Catalog title');
-      expect(page.stories.first.episodes, 28);
-      expect(page.stories.last.genre, 'Mystery');
-      expect(page.stories.last.image, isEmpty);
+      final catalogStory = page.stories.singleWhere(
+        (story) => story.id == 'featured-1',
+      );
+      expect(catalogStory.title, 'Catalog title');
+      expect(catalogStory.episodes, 28);
+      final mystery = page.stories.singleWhere((story) => story.id == '9002');
+      expect(mystery.genre, 'Mystery');
+      expect(mystery.image, isEmpty);
     },
   );
+
+  test('each home and feed batch shuffles its own unmodifiable list', () async {
+    List<Map<String, Object>> rows(String prefix) => [
+      for (final index in [1, 2])
+        {
+          'id': '$prefix-$index',
+          'title': '$prefix $index',
+          'totalOfEpisodes': 10,
+        },
+    ];
+
+    final catalog = CatalogClient(
+      _StubNdpClient(preferences, {
+        'all': rows('story'),
+        'cardItems': rows('card'),
+        'items': rows('feed'),
+      }),
+      random: _ShuffleChoices([0, 1, 1, 0, 0, 1]),
+    );
+
+    final first = await catalog.home();
+    final refreshed = await catalog.home();
+    final feed = await catalog.feed();
+    final nextFeed = await catalog.feed(offset: feed.nextOffset);
+
+    expect(first.stories.map((story) => story.id), ['story-2', 'story-1']);
+    expect(first.cardItems.map((story) => story.id), ['card-1', 'card-2']);
+    expect(refreshed.stories.map((story) => story.id), ['story-1', 'story-2']);
+    expect(refreshed.cardItems.map((story) => story.id), ['card-2', 'card-1']);
+    expect(feed.stories.map((story) => story.id), ['feed-2', 'feed-1']);
+    expect(nextFeed.stories.map((story) => story.id), ['feed-1', 'feed-2']);
+    expect(() => first.stories.clear(), throwsUnsupportedError);
+    expect(() => first.cardItems.clear(), throwsUnsupportedError);
+    expect(() => feed.stories.clear(), throwsUnsupportedError);
+  });
 
   test('later home pages ignore featured rows', () async {
     final transport = _StubNdpClient(preferences, {
@@ -94,6 +141,94 @@ void main() {
     expect(page.nextOffset, 21);
     expect(page.hasMore, isFalse);
   });
+
+  test(
+    'empty Turkish home falls back by type until a fresh first page',
+    () async {
+      const homePath = '/overseas/dramas/listhwapp/public';
+      const feedPath = '/overseas/dramas/feed/public';
+      const turkish = AppLanguage.turkish;
+      const english = AppLanguage.english;
+      var turkishCatalogAvailable = false;
+      final requests = <(String, String?, String, AppLanguage)>[];
+
+      Map<String, Object> row(String id) => {
+        'id': id,
+        'title': id,
+        'totalOfEpisodes': 10,
+      };
+
+      final transport = _StubNdpClient(
+        preferences,
+        {},
+        selectedLanguage: () => turkish,
+        respond: (path, query, language) {
+          final type = query['type'];
+          final offset = query['offset']!;
+          requests.add((path, type, offset, language));
+          if (path == feedPath) {
+            return {
+              'items': [row('tr-feed')],
+            };
+          }
+          if (type == '104') {
+            return {
+              'cardItems': [row('tr-card')],
+            };
+          }
+          if (language == turkish && !turkishCatalogAvailable) {
+            return {
+              'all': [null],
+              'cardItems': [
+                {'id': 'unusable-card'},
+              ],
+            };
+          }
+          return {
+            'all': offset == '0'
+                ? List.generate(20, (index) => row('${language.code}-$index'))
+                : [row('${language.code}-next')],
+          };
+        },
+      );
+      final catalog = CatalogClient(transport);
+
+      final first = await catalog.home();
+      expect(
+        first.stories.map((story) => story.id),
+        unorderedEquals(List.generate(20, (index) => 'en-$index')),
+      );
+      expect(first.nextOffset, 20);
+      expect(first.hasMore, isTrue);
+
+      final cardsOnly = await catalog.home(type: '104');
+      expect(cardsOnly.stories, isEmpty);
+      expect(cardsOnly.cardItems.single.id, 'tr-card');
+
+      final next = await catalog.home(offset: first.nextOffset);
+      expect(next.stories.single.id, 'en-next');
+      expect((await catalog.feed()).stories.single.id, 'tr-feed');
+
+      turkishCatalogAvailable = true;
+      final refreshed = await catalog.home();
+      expect(
+        refreshed.stories.map((story) => story.id),
+        unorderedEquals(List.generate(20, (index) => 'tr-$index')),
+      );
+      final nextRefreshed = await catalog.home(offset: refreshed.nextOffset);
+      expect(nextRefreshed.stories.single.id, 'tr-next');
+
+      expect(requests, [
+        (homePath, '10', '0', turkish),
+        (homePath, '10', '0', english),
+        (homePath, '104', '0', turkish),
+        (homePath, '10', '20', english),
+        (feedPath, null, '0', turkish),
+        (homePath, '10', '0', turkish),
+        (homePath, '10', '20', turkish),
+      ]);
+    },
+  );
 
   test(
     'Watch parses items and rejects rows without a usable series ID or count',
@@ -187,7 +322,7 @@ void main() {
         final transport = _StubNdpClient(
           preferences,
           {},
-          respond: (query) {
+          respond: (_, query, _) {
             final id = query['dramaId']!;
             attemptedIds.add(id);
             if (id == series.id) {
@@ -244,7 +379,7 @@ void main() {
         final transport = _StubNdpClient(
           preferences,
           {},
-          respond: (query) {
+          respond: (_, query, _) {
             attemptedIds.add(query['dramaId']!);
             return {
               'items': [
@@ -267,7 +402,7 @@ void main() {
       final failed = _StubNdpClient(
         preferences,
         {},
-        respond: (_) => throw const NdpHttpException(500),
+        respond: (_, _, _) => throw const NdpHttpException(500),
       );
       await expectLater(
         CatalogClient(failed).episodeUrl(series, 1),
@@ -284,21 +419,46 @@ void main() {
   );
 }
 
+class _ShuffleChoices extends Fake implements Random {
+  _ShuffleChoices(List<int> choices) : _choices = choices.iterator;
+
+  final Iterator<int> _choices;
+
+  @override
+  int nextInt(int max) {
+    if (max == 1) return 0;
+    expect(max, 2);
+    if (!_choices.moveNext()) throw StateError('Unexpected shuffle.');
+    return _choices.current;
+  }
+}
+
 class _StubNdpClient extends NdpClient {
-  _StubNdpClient(super.preferences, this.response, {this.respond});
+  _StubNdpClient(
+    super.preferences,
+    this.response, {
+    super.selectedLanguage,
+    this.respond,
+  });
 
   final Map<String, dynamic> response;
-  final Map<String, dynamic> Function(Map<String, String>)? respond;
+  final Map<String, dynamic> Function(
+    String path,
+    Map<String, String> query,
+    AppLanguage language,
+  )?
+  respond;
   late String path;
   late Map<String, String> query;
 
   @override
   Future<Map<String, dynamic>> get(
     String path,
-    Map<String, String> query,
-  ) async {
+    Map<String, String> query, {
+    AppLanguage? language,
+  }) async {
     this.path = path;
     this.query = query;
-    return respond?.call(query) ?? response;
+    return respond?.call(path, query, language ?? this.language) ?? response;
   }
 }

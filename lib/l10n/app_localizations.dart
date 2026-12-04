@@ -625,35 +625,17 @@ abstract class AppLocalizations {
   /// **'Privacy policy'**
   String get profilePrivacyPolicy;
 
-  /// No description provided for @profilePrivacyPreview.
-  ///
-  /// In en, this message translates to:
-  /// **'Privacy policy · preview'**
-  String get profilePrivacyPreview;
-
   /// No description provided for @profileTerms.
   ///
   /// In en, this message translates to:
-  /// **'Terms of service'**
+  /// **'User Agreement'**
   String get profileTerms;
-
-  /// No description provided for @profileTermsPreview.
-  ///
-  /// In en, this message translates to:
-  /// **'Terms of service · preview'**
-  String get profileTermsPreview;
 
   /// No description provided for @profileVersion.
   ///
   /// In en, this message translates to:
   /// **'Version'**
   String get profileVersion;
-
-  /// No description provided for @profilePrototype.
-  ///
-  /// In en, this message translates to:
-  /// **'Prototype'**
-  String get profilePrototype;
 
   /// No description provided for @profileHistoryIntro.
   ///
@@ -784,8 +766,14 @@ abstract class AppLocalizations {
   /// No description provided for @profileFeedbackToast.
   ///
   /// In en, this message translates to:
-  /// **'Preview only · feedback not sent'**
+  /// **'Thanks for your feedback.'**
   String get profileFeedbackToast;
+
+  /// No description provided for @profileFeedbackFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not submit feedback. Try again.'**
+  String get profileFeedbackFailed;
 
   /// No description provided for @profileFeedbackTitle.
   ///
@@ -846,12 +834,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Submit feedback'**
   String get profileFeedbackSubmit;
-
-  /// No description provided for @profileFeedbackDisclaimer.
-  ///
-  /// In en, this message translates to:
-  /// **'Preview only. Feedback is not sent or saved.'**
-  String get profileFeedbackDisclaimer;
 }
 
 class _AppLocalizationsDelegate

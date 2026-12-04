@@ -164,6 +164,7 @@ void main() {
           jsonDecode(headers['x-mygold-trace']!) as Map<String, dynamic>;
       expect(trace['uuid2'], _uuid);
       expect(trace['pkg'], 'com.shortflick.playlets');
+      expect(trace['ver'], '1.0.0.261204');
       expect(trace['language'], 'pt');
       expect(trace['sub'], 'br');
       final cookie = headers['cookie']!;

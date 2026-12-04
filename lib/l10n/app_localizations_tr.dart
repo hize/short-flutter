@@ -318,19 +318,10 @@ class AppLocalizationsTr extends AppLocalizations {
   String get profilePrivacyPolicy => 'Gizlilik politikası';
 
   @override
-  String get profilePrivacyPreview => 'Gizlilik politikası · ön izleme';
-
-  @override
-  String get profileTerms => 'Hizmet koşulları';
-
-  @override
-  String get profileTermsPreview => 'Hizmet koşulları · ön izleme';
+  String get profileTerms => 'Kullanıcı Sözleşmesi';
 
   @override
   String get profileVersion => 'Sürüm';
-
-  @override
-  String get profilePrototype => 'Prototip';
 
   @override
   String get profileHistoryIntro => 'Kaldığın yerden devam et.';
@@ -402,7 +393,11 @@ class AppLocalizationsTr extends AppLocalizations {
   String get profileFeedbackOther => 'Diğer';
 
   @override
-  String get profileFeedbackToast => 'Ön izleme · geri bildirim gönderilmedi';
+  String get profileFeedbackToast => 'Geri bildirimin için teşekkürler.';
+
+  @override
+  String get profileFeedbackFailed =>
+      'Geri bildirim gönderilemedi. Tekrar dene.';
 
   @override
   String get profileFeedbackTitle => 'Seni dinliyoruz.';
@@ -434,8 +429,4 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get profileFeedbackSubmit => 'Geri bildirimi gönder';
-
-  @override
-  String get profileFeedbackDisclaimer =>
-      'Yalnızca ön izleme. Geri bildirim gönderilmez veya kaydedilmez.';
 }

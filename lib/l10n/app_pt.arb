@@ -87,11 +87,8 @@
   "profileAboutTitle": "Histórias que valem um momento.",
   "profileAboutBody": "Dramas curtos para onde a vida levar você.",
   "profilePrivacyPolicy": "Política de privacidade",
-  "profilePrivacyPreview": "Política de privacidade · prévia",
-  "profileTerms": "Termos de serviço",
-  "profileTermsPreview": "Termos de serviço · prévia",
+  "profileTerms": "Termos de Uso",
   "profileVersion": "Versão",
-  "profilePrototype": "Protótipo",
   "profileHistoryIntro": "Continue de onde parou.",
   "profileListIntro": "Suas histórias favoritas em um só lugar.",
   "profileHistoryEmpty": "Seu histórico está vazio. Comece a assistir a uma história para vê-la aqui.",
@@ -113,7 +110,8 @@
   "profileFeedbackPlayback": "Problema de reprodução",
   "profileFeedbackBilling": "Assinatura e cobrança",
   "profileFeedbackOther": "Outro",
-  "profileFeedbackToast": "Prévia · feedback não enviado",
+  "profileFeedbackToast": "Agradecemos seu feedback.",
+  "profileFeedbackFailed": "Não foi possível enviar o feedback. Tente novamente.",
   "profileFeedbackTitle": "Queremos ouvir você.",
   "profileFeedbackIntro": "Conte como podemos melhorar.",
   "profileFeedbackTopic": "Assunto",
@@ -123,6 +121,5 @@
   "profileFeedbackEmail": "E-mail (opcional)",
   "profileFeedbackEmailHint": "Para receber uma resposta",
   "profileFeedbackEmailInvalid": "Informe um e-mail válido.",
-  "profileFeedbackSubmit": "Enviar feedback",
-  "profileFeedbackDisclaimer": "Apenas uma prévia. O feedback não é enviado nem salvo."
+  "profileFeedbackSubmit": "Enviar feedback"
 }

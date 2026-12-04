@@ -26,10 +26,13 @@ import 'story.dart';
 typedef EpisodeUrlLoader = Future<Uri> Function(Story story, int episode);
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  final binding = WidgetsFlutterBinding.ensureInitialized();
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   final preferences = await SharedPreferences.getInstance();
-  final library = Library(preferences);
+  final library = Library(
+    preferences,
+    systemLocale: binding.platformDispatcher.locale,
+  );
   final ndp = NdpClient(preferences, selectedLanguage: () => library.language);
   final catalog = CatalogClient(ndp);
   final startupConfiguration = StartupConfiguration.load(ndp);
@@ -611,6 +614,7 @@ class _ShellState extends State<_Shell> {
         library: library,
         onStory: _openPlayer,
         onBack: _closePage,
+        reporting: widget.reportingNavigation?.reporting,
       );
     } else if (_searching) {
       body = SearchPage(

@@ -318,19 +318,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get profilePrivacyPolicy => 'Privacy policy';
 
   @override
-  String get profilePrivacyPreview => 'Privacy policy · preview';
-
-  @override
-  String get profileTerms => 'Terms of service';
-
-  @override
-  String get profileTermsPreview => 'Terms of service · preview';
+  String get profileTerms => 'User Agreement';
 
   @override
   String get profileVersion => 'Version';
-
-  @override
-  String get profilePrototype => 'Prototype';
 
   @override
   String get profileHistoryIntro => 'Pick up right where you left off.';
@@ -403,7 +394,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get profileFeedbackOther => 'Other';
 
   @override
-  String get profileFeedbackToast => 'Preview only · feedback not sent';
+  String get profileFeedbackToast => 'Thanks for your feedback.';
+
+  @override
+  String get profileFeedbackFailed => 'Could not submit feedback. Try again.';
 
   @override
   String get profileFeedbackTitle => 'We’re listening.';
@@ -434,8 +428,4 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get profileFeedbackSubmit => 'Submit feedback';
-
-  @override
-  String get profileFeedbackDisclaimer =>
-      'Preview only. Feedback is not sent or saved.';
 }

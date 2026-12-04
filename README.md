@@ -38,10 +38,12 @@ iOS 真机安装需要配置开发团队和签名。在 Xcode 27.1 Device Hub �
 
 Plus 套餐预览由构建参数 `STORYFRAME_ENABLE_PLUS` 控制，默认关闭。使用 `flutter run --dart-define=STORYFRAME_ENABLE_PLUS=true` 可以查看原有订阅预览。
 
-个人中心可查看并清理应用的磁盘缓存和 Flutter 图片缓存。Feedback 与政策入口仍为原型预览。
+个人中心可查看并清理应用的磁盘缓存和 Flutter 图片缓存，也可从 Help & feedback 提交意见。在「关于」中可直接打开 [用户协议](https://shortplaylets.com/terms.html) 和 [隐私政策](https://shortplaylets.com/privacy.html)。
 
 ## 事件上报
 
 前台、后台、可捕获的退出事件、页面切换、混竞结果和插屏／激励视频的广告事件通过 NDP 批量发送至 `POST /reports/v3/public`。上报队列保存在设备上，暂时失败的事件可在回到前台或下次启动时重试。用户强制结束进程且系统未发出终止回调时，应用无法记录该次退出。开发调试可在启动环境中设置 `SHORTFLICK_DISABLE_REPORTS=1`，跳过线上写入。
+
+提交意见反馈会加入同一个队列，事件为 `feedbackContent`，动作为 `click`，反馈分类、正文和用户选填的邮箱放在 `context` 中。
 
 [短剧 App 2 原型](https://storyframe-global-prototype.xxq137048616.chatgpt.site/) · [TopOn Pangle Global 配置](https://help.toponad.net/docs/Pangle-integration-instructions)

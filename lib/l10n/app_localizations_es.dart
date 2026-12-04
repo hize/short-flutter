@@ -333,19 +333,10 @@ class AppLocalizationsEs extends AppLocalizations {
   String get profilePrivacyPolicy => 'Política de privacidad';
 
   @override
-  String get profilePrivacyPreview => 'Política de privacidad · vista previa';
-
-  @override
-  String get profileTerms => 'Términos del servicio';
-
-  @override
-  String get profileTermsPreview => 'Términos del servicio · vista previa';
+  String get profileTerms => 'Acuerdo de usuario';
 
   @override
   String get profileVersion => 'Versión';
-
-  @override
-  String get profilePrototype => 'Prototipo';
 
   @override
   String get profileHistoryIntro => 'Continúa justo donde te quedaste.';
@@ -419,7 +410,11 @@ class AppLocalizationsEs extends AppLocalizations {
   String get profileFeedbackOther => 'Otro';
 
   @override
-  String get profileFeedbackToast => 'Vista previa · comentarios no enviados';
+  String get profileFeedbackToast => 'Gracias por tus comentarios.';
+
+  @override
+  String get profileFeedbackFailed =>
+      'No se pudieron enviar tus comentarios. Inténtalo de nuevo.';
 
   @override
   String get profileFeedbackTitle => 'Te escuchamos.';
@@ -451,8 +446,4 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get profileFeedbackSubmit => 'Enviar comentarios';
-
-  @override
-  String get profileFeedbackDisclaimer =>
-      'Solo vista previa. Los comentarios no se envían ni se guardan.';
 }

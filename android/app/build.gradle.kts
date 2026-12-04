@@ -26,7 +26,8 @@ android {
         // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
         // flag during build.
         versionCode = flutter.versionCode
-        versionName = flutter.versionName
+        // Display 1.0 on Android while keeping a three-part Flutter version.
+        versionName = if (flutter.versionName == "1.0.0") "1.0" else flutter.versionName
     }
 
     buildTypes {

@@ -1,5 +1,7 @@
 import 'dart:io' show HttpStatus;
+import 'dart:math' show Random;
 
+import 'app_language.dart';
 import 'ndp.dart';
 import 'story.dart';
 
@@ -18,18 +20,50 @@ class CatalogPage {
 }
 
 class CatalogClient {
-  const CatalogClient(this._client);
+  CatalogClient(this._client, {Random? random}) : _random = random ?? Random();
 
   static final _dramaIdFormat = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_-]*$');
   final NdpClient _client;
+  final Random _random;
+  final _turkishHomePages =
+      <String, Future<({CatalogPage page, AppLanguage language})>>{};
 
-  Future<CatalogPage> home({int offset = 0, String type = '10'}) => _load(
-    '/overseas/dramas/listhwapp/public',
-    'all',
-    offset: offset,
-    limit: 20,
-    type: type,
-  );
+  Future<CatalogPage> home({int offset = 0, String type = '10'}) async {
+    final language = _client.language;
+    if (language != AppLanguage.turkish) return _home(offset, type, language);
+
+    if (offset == 0) {
+      final firstPage = _loadTurkishHome(type);
+      _turkishHomePages[type] = firstPage;
+      return (await firstPage).page;
+    }
+
+    // Pagination must continue with the same catalog as the first page.
+    final firstPage = await _turkishHomePages[type];
+    return _home(offset, type, firstPage?.language ?? language);
+  }
+
+  Future<({CatalogPage page, AppLanguage language})> _loadTurkishHome(
+    String type,
+  ) async {
+    const turkish = AppLanguage.turkish;
+    const english = AppLanguage.english;
+    final localized = await _home(0, type, turkish);
+    if (localized.stories.isNotEmpty || localized.cardItems.isNotEmpty) {
+      return (page: localized, language: turkish);
+    }
+    return (page: await _home(0, type, english), language: english);
+  }
+
+  Future<CatalogPage> _home(int offset, String type, AppLanguage language) =>
+      _load(
+        '/overseas/dramas/listhwapp/public',
+        'all',
+        offset: offset,
+        limit: 20,
+        type: type,
+        language: language,
+      );
 
   Future<CatalogPage> feed({int offset = 0}) =>
       _load('/overseas/dramas/feed/public', 'items', offset: offset, limit: 10);
@@ -90,12 +124,13 @@ class CatalogClient {
     required int offset,
     required int limit,
     String? type,
+    AppLanguage? language,
   }) async {
     final response = await _client.get(path, {
       'offset': '$offset',
       'limit': '$limit',
       'type': ?type,
-    });
+    }, language: language);
     final rows = _rows(response, collection);
     final categories = <String, String>{};
     for (final category in _rows(
@@ -117,16 +152,14 @@ class CatalogClient {
     );
   }
 
-  static List<Story> _stories(
-    List<Object?> rows,
-    Map<String, String> categories,
-  ) {
+  List<Story> _stories(List<Object?> rows, Map<String, String> categories) {
     final results = <String, Story>{};
     for (final row in rows.whereType<Map<Object?, Object?>>()) {
       final story = _story(row, categories);
       if (story != null) results.putIfAbsent(story.id, () => story);
     }
-    return List.unmodifiable(results.values);
+    final shuffled = results.values.toList()..shuffle(_random);
+    return List.unmodifiable(shuffled);
   }
 
   static List<Object?> _rows(Map<String, dynamic> response, String name) {

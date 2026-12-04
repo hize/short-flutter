@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show Locale;
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,7 +10,10 @@ import 'l10n/app_localizations.dart';
 import 'story.dart';
 
 class Library extends ChangeNotifier {
-  Library(this._preferences) {
+  Library(this._preferences, {Locale? systemLocale})
+    : _systemLanguage =
+          AppLanguage.fromCode(systemLocale?.languageCode) ??
+          AppLanguage.english {
     final raw = _preferences.get(_key);
     if (raw is! String) return;
 
@@ -41,7 +45,15 @@ class Library extends ChangeNotifier {
       }
     }
     dark = decoded['dark'] == true;
-    _language = AppLanguage.fromCode(decoded['language']);
+    if (decoded.containsKey('languageOverride')) {
+      _languageOverride = AppLanguage.fromCode(decoded['languageOverride']);
+    } else {
+      // Older saves recorded the English default on every library write.
+      final legacyLanguage = AppLanguage.fromCode(decoded['language']);
+      if (legacyLanguage != AppLanguage.english) {
+        _languageOverride = legacyLanguage;
+      }
+    }
     _saved.addAll(_storedIds(decoded['saved']));
     _history.addAll(_storedIds(decoded['history']));
     final episodes = decoded['episodes'];
@@ -75,6 +87,7 @@ class Library extends ChangeNotifier {
 
   static const _key = 'storyframe.library.v1';
   final SharedPreferences _preferences;
+  final AppLanguage _systemLanguage;
   final Map<String, Story> _stories = {
     for (final story in stories) story.id: story,
   };
@@ -83,7 +96,7 @@ class Library extends ChangeNotifier {
   final Map<String, int> _episodes = {};
   final Map<String, Set<int>> _unlocked = {};
   Future<void>? _pendingSave;
-  AppLanguage _language = AppLanguage.english;
+  AppLanguage? _languageOverride;
   bool dark = false;
   bool playing = false;
   String? message;
@@ -92,7 +105,7 @@ class Library extends ChangeNotifier {
   Set<String> get saved => Set.unmodifiable(_saved);
   List<String> get history => List.unmodifiable(_history);
   Story? get mostRecent => _history.isEmpty ? null : _stories[_history.first];
-  AppLanguage get language => _language;
+  AppLanguage get language => _languageOverride ?? _systemLanguage;
   AppLocalizations get _strings => lookupAppLocalizations(language.locale);
 
   Story? storyFor(String id) => _stories[id];
@@ -156,8 +169,8 @@ class Library extends ChangeNotifier {
   }
 
   void setLanguage(AppLanguage language) {
-    if (_language == language) return;
-    _language = language;
+    if (_languageOverride == language) return;
+    _languageOverride = language;
     _toastTimer?.cancel();
     message = null;
     _save();
@@ -191,7 +204,7 @@ class Library extends ChangeNotifier {
   void _save() {
     final encoded = jsonEncode({
       'dark': dark,
-      'language': language.code,
+      'languageOverride': _languageOverride?.code,
       'saved': _saved.toList(),
       'history': _history,
       'firstAdEpisode': firstAdEpisode,

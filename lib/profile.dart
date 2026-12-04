@@ -5,10 +5,13 @@ import 'package:intl/intl.dart';
 
 import 'app_cache.dart';
 import 'app_language.dart';
+import 'app_version.dart';
 import 'design.dart';
 import 'discover.dart';
 import 'l10n/app_localizations.dart';
+import 'legal_web_page.dart';
 import 'library.dart';
+import 'reporting.dart';
 import 'story.dart';
 
 const plusEnabled = bool.fromEnvironment(
@@ -189,12 +192,14 @@ class ProfileDetail extends StatelessWidget {
     required this.library,
     required this.onStory,
     required this.onBack,
+    this.reporting,
   });
 
   final ProfilePage page;
   final Library library;
   final ValueChanged<Story> onStory;
   final VoidCallback onBack;
+  final AppReporting? reporting;
 
   @override
   Widget build(BuildContext context) {
@@ -222,7 +227,9 @@ class ProfileDetail extends StatelessWidget {
             ),
         ]),
       ],
-      ProfilePage.feedback => [_Feedback(onToast: library.toast)],
+      ProfilePage.feedback => [
+        _Feedback(onToast: library.toast, reporting: reporting),
+      ],
       ProfilePage.about => [
         _Panel(
           title: strings.profileAboutTitle,
@@ -233,13 +240,13 @@ class ProfileDetail extends StatelessWidget {
         _Group([
           _Row(
             strings.profilePrivacyPolicy,
-            onTap: () => library.toast(strings.profilePrivacyPreview),
+            onTap: () => LegalDocument.privacy.open(context),
           ),
           _Row(
             strings.profileTerms,
-            onTap: () => library.toast(strings.profileTermsPreview),
+            onTap: () => LegalDocument.terms.open(context),
           ),
-          _Row(strings.profileVersion, value: strings.profilePrototype),
+          _Row(strings.profileVersion, value: '$appVersion ($appBuildNumber)'),
         ]),
       ],
     };
@@ -523,8 +530,9 @@ class _PlansState extends State<_Plans> {
 }
 
 class _Feedback extends StatefulWidget {
-  const _Feedback({required this.onToast});
+  const _Feedback({required this.onToast, required this.reporting});
   final ValueChanged<String> onToast;
+  final AppReporting? reporting;
 
   @override
   State<_Feedback> createState() => _FeedbackState();
@@ -534,17 +542,43 @@ enum _FeedbackTopic { general, playback, billing, other }
 
 class _FeedbackState extends State<_Feedback> {
   final _form = GlobalKey<FormState>();
+  final _content = TextEditingController();
+  final _email = TextEditingController();
   static const _topics = [
     _FeedbackTopic.general,
     _FeedbackTopic.playback,
     if (plusEnabled) _FeedbackTopic.billing,
     _FeedbackTopic.other,
   ];
+  _FeedbackTopic _topic = _topics.first;
+
+  @override
+  void dispose() {
+    _content.dispose();
+    _email.dispose();
+    super.dispose();
+  }
 
   void _submit() {
-    if (!_form.currentState!.validate()) return;
+    final form = _form.currentState;
+    if (form == null || !form.validate()) return;
+    final strings = AppLocalizations.of(context);
+    final accepted = widget.reporting?.submitFeedback(
+      topic: _topic.name,
+      content: _content.text,
+      email: _email.text,
+    );
+    if (accepted != true) {
+      widget.onToast(strings.profileFeedbackFailed);
+      return;
+    }
+
     FocusScope.of(context).unfocus();
-    widget.onToast(AppLocalizations.of(context).profileFeedbackToast);
+    form.reset();
+    _topic = _topics.first;
+    _content.clear();
+    _email.clear();
+    widget.onToast(strings.profileFeedbackToast);
   }
 
   @override
@@ -574,10 +608,11 @@ class _FeedbackState extends State<_Feedback> {
               for (final topic in _topics)
                 DropdownMenuItem(value: topic, child: Text(topicName(topic))),
             ],
-            onChanged: (_) {},
+            onChanged: (topic) => _topic = topic ?? _topics.first,
           ),
           _FieldLabel(strings.profileFeedbackBody),
           TextFormField(
+            controller: _content,
             minLines: 4,
             maxLines: 6,
             decoration: InputDecoration(hintText: strings.profileFeedbackHint),
@@ -587,6 +622,7 @@ class _FeedbackState extends State<_Feedback> {
           ),
           _FieldLabel(strings.profileFeedbackEmail),
           TextFormField(
+            controller: _email,
             keyboardType: TextInputType.emailAddress,
             autocorrect: false,
             decoration: InputDecoration(
@@ -601,8 +637,6 @@ class _FeedbackState extends State<_Feedback> {
           ),
           const SizedBox(height: 20),
           PrimaryButton(strings.profileFeedbackSubmit, _submit, wide: true),
-          const SizedBox(height: 10),
-          _Fine(strings.profileFeedbackDisclaimer),
         ],
       ),
     );

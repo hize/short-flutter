@@ -13,6 +13,7 @@ import 'package:storyframe/catalog.dart';
 import 'package:storyframe/design.dart';
 import 'package:storyframe/discover.dart';
 import 'package:storyframe/l10n/app_localizations.dart';
+import 'package:storyframe/legal_web_page.dart';
 import 'package:storyframe/library.dart';
 import 'package:storyframe/main.dart';
 import 'package:storyframe/player.dart';
@@ -229,12 +230,17 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('defaults to English and keeps the chosen app language', (
+  testWidgets('falls back to English and keeps the chosen app language', (
     tester,
   ) async {
     final dispatcher = tester.binding.platformDispatcher;
-    dispatcher.localesTestValue = const [Locale('tr', 'TR')];
+    dispatcher.localesTestValue = const [
+      Locale('de', 'DE'),
+      Locale('tr', 'TR'),
+    ];
     addTearDown(dispatcher.clearLocalesTestValue);
+    library.dispose();
+    library = Library(preferences, systemLocale: dispatcher.locale);
     final homeLanguages = <AppLanguage>[];
     final feedLanguages = <AppLanguage>[];
     const turkishStory = Story('tr-story', 'Işıltılı Şehir', 'Dram', 24, '');
@@ -307,7 +313,10 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
     await preferences.reload();
-    final restored = Library(preferences);
+    final restored = Library(
+      preferences,
+      systemLocale: const Locale('es', 'MX'),
+    );
     await tester.pumpWidget(app(restored));
     await tester.pumpAndSettle();
     expect(restored.language, AppLanguage.turkish);
@@ -559,6 +568,115 @@ void main() {
       'episode_unlock',
       'playback',
       'feed',
+    ]);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('submits valid feedback once and rejects invalid entries', (
+    tester,
+  ) async {
+    final payloads = <Map<String, Object?>>[];
+    final reporting = AppReporting(preferences, (events) async {
+      payloads.addAll(events);
+    });
+    Iterable<Map<String, Object?>> feedbackReports() =>
+        payloads.where((event) => event['event'] == 'feedbackContent');
+    Finder fieldWithHint(String hint) => find.byWidgetPredicate(
+      (widget) => widget is TextField && widget.decoration?.hintText == hint,
+    );
+
+    await start(tester, application: app(library, reporting: reporting));
+    await tap(tester, find.text('Profile'));
+    await tap(tester, find.text('Help & feedback'));
+
+    final submit = find.text('Submit feedback');
+    await tap(tester, submit);
+    expect(find.text('Enter your feedback.'), findsOneWidget);
+    await reporting.flush();
+    expect(feedbackReports(), isEmpty);
+
+    await tap(tester, find.text('General feedback'));
+    await tap(tester, find.text('Playback issue').last);
+    final content = fieldWithHint('Share your thoughts');
+    final email = fieldWithHint('For a reply');
+    const message = 'Playback stopped before the episode ended.';
+    const address = 'viewer@example.com';
+    await tester.enterText(content, message);
+    await tester.enterText(email, 'not-an-email');
+    await tap(tester, submit);
+    expect(find.text('Enter a valid email.'), findsOneWidget);
+    await reporting.flush();
+    expect(feedbackReports(), isEmpty);
+
+    await tester.enterText(email, address);
+    await tap(tester, submit);
+    expect(find.text('Thanks for your feedback.'), findsOneWidget);
+    expect(tester.widget<TextField>(content).controller!.text, isEmpty);
+    expect(tester.widget<TextField>(email).controller!.text, isEmpty);
+    await reporting.flush();
+
+    final reports = feedbackReports();
+    expect(reports, hasLength(1));
+    expect(reports.single['action'], 'click');
+    expect(reports.single['page'], 'feedback');
+    expect(reports.single['context'], {
+      'topic': 'playback',
+      'content': message,
+      'email': address,
+    });
+    await tester.pumpAndSettle(const Duration(seconds: 3));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('opens both legal documents and returns to About', (
+    tester,
+  ) async {
+    final payloads = <Map<String, Object?>>[];
+    final reporting = AppReporting(preferences, (events) async {
+      payloads.addAll(events);
+    });
+    await start(tester, application: app(library, reporting: reporting));
+    await tap(tester, find.text('Profile'));
+    await tap(tester, find.text('About'));
+
+    final about = find.byWidgetPredicate(
+      (widget) => widget is ProfileDetail && widget.page == ProfilePage.about,
+    );
+    expect(about, findsOneWidget);
+    expect(find.text('1.0 (261204)'), findsOneWidget);
+    final legalPage = find.byType(LegalWebPage);
+    for (final (label, url) in const [
+      ('User Agreement', 'https://shortplaylets.com/terms.html'),
+      ('Privacy policy', 'https://shortplaylets.com/privacy.html'),
+    ]) {
+      await tap(tester, find.text(label));
+      expect(legalPage, findsOneWidget);
+      expect(
+        tester.widget<LegalWebPage>(legalPage).document.url.toString(),
+        url,
+      );
+      final strings = AppLocalizations.of(tester.element(legalPage));
+      expect(find.text(strings.webPageLoadFailed), findsOneWidget);
+
+      await tap(
+        tester,
+        find.descendant(of: legalPage, matching: find.byTooltip('Back')),
+      );
+      expect(legalPage, findsNothing);
+      expect(about, findsOneWidget);
+    }
+
+    await reporting.flush();
+    final pages = payloads
+        .where((event) => event['event'] == 'viewAppear')
+        .map((event) => event['page'])
+        .where(const {'about', 'user_agreement', 'privacy_policy'}.contains);
+    expect(pages, [
+      'about',
+      'user_agreement',
+      'about',
+      'privacy_policy',
+      'about',
     ]);
     await tester.pumpWidget(const SizedBox());
   });
@@ -1338,6 +1456,95 @@ void main() {
     expect(find.text('After the Rain'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
+
+  test('first launch resolves supported regional locales by language', () {
+    for (final (locale, expected) in const [
+      (Locale('en', 'GB'), AppLanguage.english),
+      (Locale('es', 'MX'), AppLanguage.spanish),
+      (Locale('pt', 'PT'), AppLanguage.portuguese),
+      (Locale('tr', 'CY'), AppLanguage.turkish),
+      (Locale('ja', 'JP'), AppLanguage.english),
+    ]) {
+      final launched = Library(preferences, systemLocale: locale);
+      addTearDown(launched.dispose);
+      expect(launched.language, expected, reason: locale.toLanguageTag());
+    }
+  });
+
+  test(
+    'library writes retain system language behavior until a manual choice',
+    () async {
+      final automatic = Library(
+        preferences,
+        systemLocale: const Locale('es', 'MX'),
+      );
+      addTearDown(automatic.dispose);
+      expect(automatic.language, AppLanguage.spanish);
+      automatic.open(stories.first);
+      automatic.toggleTheme();
+      await Future<void>.delayed(Duration.zero);
+      await preferences.reload();
+
+      final restarted = Library(
+        preferences,
+        systemLocale: const Locale('en', 'AU'),
+      );
+      addTearDown(restarted.dispose);
+      expect(restarted.language, AppLanguage.english);
+      expect(restarted.history, [stories.first.id]);
+      expect(restarted.dark, isTrue);
+
+      restarted.setLanguage(AppLanguage.english);
+      await Future<void>.delayed(Duration.zero);
+      await preferences.reload();
+      final chosen = Library(
+        preferences,
+        systemLocale: const Locale('tr', 'TR'),
+      );
+      addTearDown(chosen.dispose);
+      expect(chosen.language, AppLanguage.english);
+    },
+  );
+
+  test(
+    'legacy stored language migrates explicit non-English choices',
+    () async {
+      const storageKey = 'storyframe.library.v1';
+      await preferences.setString(storageKey, '{"language":"en"}');
+      final legacyDefault = Library(
+        preferences,
+        systemLocale: const Locale('tr', 'TR'),
+      );
+      addTearDown(legacyDefault.dispose);
+      expect(legacyDefault.language, AppLanguage.turkish);
+
+      for (final chosen in [
+        AppLanguage.spanish,
+        AppLanguage.portuguese,
+        AppLanguage.turkish,
+      ]) {
+        await preferences.setString(
+          storageKey,
+          '{"language":"${chosen.code}"}',
+        );
+        final legacy = Library(
+          preferences,
+          systemLocale: const Locale('en', 'GB'),
+        );
+        addTearDown(legacy.dispose);
+        expect(legacy.language, chosen);
+        legacy.toggleTheme();
+        await Future<void>.delayed(Duration.zero);
+        await preferences.reload();
+        final migrated = Library(
+          preferences,
+          systemLocale: const Locale('en', 'US'),
+        );
+        addTearDown(migrated.dispose);
+        expect(migrated.language, chosen);
+      }
+    },
+  );
 
   test('preserves the last formerly free episode in older stored data', () async {
     await preferences.setString(
