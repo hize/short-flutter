@@ -20,7 +20,7 @@ import 'player.dart';
 import 'profile.dart';
 import 'reporting.dart';
 import 'rewarded_ads.dart';
-import 'rewards_web_dialog.dart';
+import 'startup_configuration.dart';
 import 'story.dart';
 
 typedef EpisodeUrlLoader = Future<Uri> Function(Story story, int episode);
@@ -32,11 +32,15 @@ Future<void> main() async {
   final library = Library(preferences);
   final ndp = NdpClient(preferences, selectedLanguage: () => library.language);
   final catalog = CatalogClient(ndp);
+  final startupConfiguration = StartupConfiguration.load(ndp);
   final reporting =
       kDebugMode && Platform.environment['SHORTFLICK_DISABLE_REPORTS'] == '1'
       ? null
       : AppReporting(preferences, ndp.report);
-  final ads = TopOnRewardedAds(onEvent: reporting?.adEvent);
+  final ads = TopOnRewardedAds(
+    startupConfiguration: startupConfiguration,
+    onEvent: reporting?.adEvent,
+  );
   runApp(
     Storyframe(
       library: library,
@@ -45,7 +49,7 @@ Future<void> main() async {
       showRewardedAd: ads.show,
       loadPlaybackUrl: catalog.episodeUrl,
       reporting: reporting,
-      redeemRewards: ndp.redeemRewards,
+      startupConfiguration: startupConfiguration,
     ),
   );
 }
@@ -59,7 +63,7 @@ class Storyframe extends StatefulWidget {
     required this.showRewardedAd,
     this.loadPlaybackUrl,
     this.reporting,
-    this.redeemRewards,
+    this.startupConfiguration,
   });
 
   final Library library;
@@ -68,7 +72,7 @@ class Storyframe extends StatefulWidget {
   final ShowRewardedAd showRewardedAd;
   final EpisodeUrlLoader? loadPlaybackUrl;
   final AppReporting? reporting;
-  final RedeemRewards? redeemRewards;
+  final Future<StartupConfiguration>? startupConfiguration;
 
   @override
   State<Storyframe> createState() => _StoryframeState();
@@ -129,7 +133,7 @@ class _StoryframeState extends State<Storyframe> {
         showRewardedAd: widget.showRewardedAd,
         loadPlaybackUrl: widget.loadPlaybackUrl,
         reportingNavigation: _reportingNavigation,
-        redeemRewards: widget.redeemRewards,
+        startupConfiguration: widget.startupConfiguration,
       ),
       builder: (context, child) {
         final message = widget.library.message;
@@ -230,8 +234,6 @@ class _StoryframeState extends State<Storyframe> {
   }
 }
 
-enum _Tab { discover, watch, profile }
-
 class _ReportingNavigation extends NavigatorObserver {
   _ReportingNavigation(this.reporting);
 
@@ -290,7 +292,7 @@ class _Shell extends StatefulWidget {
     required this.showRewardedAd,
     this.loadPlaybackUrl,
     this.reportingNavigation,
-    this.redeemRewards,
+    this.startupConfiguration,
   });
   final Library library;
   final AppLanguage language;
@@ -299,14 +301,16 @@ class _Shell extends StatefulWidget {
   final ShowRewardedAd showRewardedAd;
   final EpisodeUrlLoader? loadPlaybackUrl;
   final _ReportingNavigation? reportingNavigation;
-  final RedeemRewards? redeemRewards;
+  final Future<StartupConfiguration>? startupConfiguration;
 
   @override
   State<_Shell> createState() => _ShellState();
 }
 
 class _ShellState extends State<_Shell> {
-  _Tab _tab = _Tab.discover;
+  StartupConfiguration _configuration = StartupConfiguration.defaults;
+  AppTab _tab = AppTab.discover;
+  bool _usedNavigation = false;
   ProfilePage? _profilePage;
   bool _searching = false;
   String _genre = 'All';
@@ -320,19 +324,38 @@ class _ShellState extends State<_Shell> {
   @override
   void initState() {
     super.initState();
+    _observeStartupConfiguration();
     unawaited(_load(_home));
   }
 
   @override
   void didUpdateWidget(_Shell oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.startupConfiguration != widget.startupConfiguration) {
+      _observeStartupConfiguration();
+    }
     if (oldWidget.language == widget.language) return;
     _home = _CatalogSection(widget.loadHome);
     _feed = _CatalogSection(widget.loadFeed);
     _genre = 'All';
     _feedIndex = 0;
     unawaited(_load(_home));
-    if (_tab == _Tab.watch) unawaited(_load(_feed));
+    if (_tab == AppTab.watch) unawaited(_load(_feed));
+  }
+
+  void _observeStartupConfiguration() {
+    final request = widget.startupConfiguration;
+    if (request == null) return;
+    unawaited(
+      request.then((configuration) {
+        if (!mounted || request != widget.startupConfiguration) return;
+        setState(() => _configuration = configuration);
+        if ((!_usedNavigation || !configuration.tabs.contains(_tab)) &&
+            _tab != configuration.initialTab) {
+          _switchTab(configuration.initialTab, userInitiated: false);
+        }
+      }),
+    );
   }
 
   @override
@@ -368,7 +391,7 @@ class _ShellState extends State<_Shell> {
       });
       if (section == _feed &&
           firstPage &&
-          _tab == _Tab.watch &&
+          _tab == AppTab.watch &&
           _feed.stories.isNotEmpty &&
           widget.loadPlaybackUrl != null) {
         widget.library.open(_feed.stories[_feedIndex]);
@@ -382,8 +405,9 @@ class _ShellState extends State<_Shell> {
     }
   }
 
-  void _switchTab(_Tab tab) {
-    final enteredFeed = tab == _Tab.watch && _tab != _Tab.watch;
+  void _switchTab(AppTab tab, {bool userInitiated = true}) {
+    final enteredFeed = tab == AppTab.watch && _tab != AppTab.watch;
+    if (userInitiated) _usedNavigation = true;
     FocusScope.of(context).unfocus();
     setState(() {
       _tab = tab;
@@ -391,7 +415,7 @@ class _ShellState extends State<_Shell> {
       _searching = false;
     });
     _reportRootPage();
-    if (tab == _Tab.watch && _feed.stories.isEmpty && !_feed.failed) {
+    if (tab == AppTab.watch && _feed.stories.isEmpty && !_feed.failed) {
       unawaited(_load(_feed));
     } else if (enteredFeed &&
         widget.loadPlaybackUrl != null &&
@@ -401,8 +425,9 @@ class _ShellState extends State<_Shell> {
   }
 
   void _showProfilePage(ProfilePage page) {
+    _usedNavigation = true;
     setState(() {
-      _tab = _Tab.profile;
+      if (_configuration.tabs.contains(AppTab.profile)) _tab = AppTab.profile;
       _profilePage = page;
       _searching = false;
     });
@@ -410,6 +435,7 @@ class _ShellState extends State<_Shell> {
   }
 
   void _openSearch() {
+    _usedNavigation = true;
     setState(() => _searching = true);
     _reportRootPage();
   }
@@ -433,9 +459,9 @@ class _ShellState extends State<_Shell> {
             ProfilePage.feedback => ReportingPage.feedback,
             ProfilePage.about => ReportingPage.about,
             null => switch (_tab) {
-              _Tab.discover => ReportingPage.home,
-              _Tab.watch => ReportingPage.feed,
-              _Tab.profile => ReportingPage.settings,
+              AppTab.discover => ReportingPage.home,
+              AppTab.watch => ReportingPage.feed,
+              AppTab.profile => ReportingPage.settings,
             },
           };
     widget.reportingNavigation?.showRoot(page);
@@ -473,7 +499,7 @@ class _ShellState extends State<_Shell> {
       final story = await _nextStory(section, section.stories[_feedIndex]);
       if (!_isCurrent(section) ||
           story == null ||
-          _tab != _Tab.watch ||
+          _tab != AppTab.watch ||
           _feedCovered) {
         return;
       }
@@ -486,6 +512,7 @@ class _ShellState extends State<_Shell> {
 
   void _openPlayer(Story story, {bool fromFeed = false}) {
     if (fromFeed && _feedCovered) return;
+    _usedNavigation = true;
     FocusScope.of(context).unfocus();
     widget.library.open(story);
     if (fromFeed) setState(() => _feedCovered = true);
@@ -553,14 +580,14 @@ class _ShellState extends State<_Shell> {
   Widget build(BuildContext context) {
     final library = widget.library;
     final strings = AppLocalizations.of(context);
-    final showingFeed = _tab == _Tab.watch && _feed.stories.isNotEmpty;
+    final showingFeed = _tab == AppTab.watch && _feed.stories.isNotEmpty;
     final overlayStyle = showingFeed || library.dark
         ? SystemUiOverlayStyle.light
         : SystemUiOverlayStyle.dark;
-    final selected = _profilePage != null ? _Tab.profile : _tab;
+    final selected = _tab;
 
     final Widget body;
-    if (_tab == _Tab.watch) {
+    if (_tab == AppTab.watch) {
       if (!showingFeed) {
         body = Center(
           child: Padding(
@@ -596,17 +623,8 @@ class _ShellState extends State<_Shell> {
         onBack: _closePage,
         footer: _catalogFooter(_home, moreLabel: strings.catalogSearchMore),
       );
-    } else if (_tab == _Tab.profile) {
-      final redeemRewards = widget.redeemRewards;
-      body = Profile(
-        library: library,
-        onPage: _showProfilePage,
-        onRewards: redeemRewards == null
-            ? null
-            : () async {
-                await showRewardsWebDialog(context, submit: redeemRewards);
-              },
-      );
+    } else if (_tab == AppTab.profile) {
+      body = Profile(library: library, onPage: _showProfilePage);
     } else {
       final recent = library.mostRecent;
       body = DiscoverPage(
@@ -640,21 +658,23 @@ class _ShellState extends State<_Shell> {
         ? _NavigationEdge.left
         : _NavigationEdge.right;
     final navigation = _NavigationBar(
+      tabs: _configuration.tabs,
       selected: selected,
       onSelect: _switchTab,
       edge: edge,
+      background: _configuration.tabColors[selected],
     );
     final content = showingFeed ? body : SafeArea(bottom: false, child: body);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlayStyle,
       child: PopScope(
-        canPop: !nested && _tab == _Tab.discover,
+        canPop: !nested && _tab == _configuration.initialTab,
         onPopInvokedWithResult: (didPop, result) {
           if (didPop) return;
           if (nested) {
             _closePage();
-          } else if (_tab != _Tab.discover) {
-            _switchTab(_Tab.discover);
+          } else if (_tab != _configuration.initialTab) {
+            _switchTab(_configuration.initialTab);
           }
         },
         child: Scaffold(
@@ -687,18 +707,25 @@ enum _NavigationEdge { bottom, left, right }
 
 class _NavigationBar extends StatelessWidget {
   const _NavigationBar({
+    required this.tabs,
     required this.selected,
     required this.onSelect,
     required this.edge,
+    this.background,
   });
 
-  final _Tab selected;
-  final ValueChanged<_Tab> onSelect;
+  final List<AppTab> tabs;
+  final AppTab selected;
+  final ValueChanged<AppTab> onSelect;
   final _NavigationEdge edge;
+  final Color? background;
 
   @override
   Widget build(BuildContext context) {
-    final palette = Palette(context);
+    final color = background;
+    final palette = color == null
+        ? Palette(context)
+        : Palette.forBrightness(ThemeData.estimateBrightnessForColor(color));
     final strings = AppLocalizations.of(context);
     final side = edge != _NavigationEdge.bottom;
     final itemHeight = math.max(
@@ -709,15 +736,25 @@ class _NavigationBar extends StatelessWidget {
       76.0,
       MediaQuery.textScalerOf(context).scale(10) * 6,
     );
-    final destinations = [
-      (_Tab.discover, Icons.home_outlined, strings.navigationDiscover),
-      (
-        _Tab.watch,
-        Icons.play_circle_outline_rounded,
-        strings.navigationRecommend,
-      ),
-      (_Tab.profile, Icons.account_circle_outlined, strings.navigationProfile),
-    ];
+    final destinations = tabs.map(
+      (tab) => switch (tab) {
+        AppTab.discover => (
+          tab,
+          Icons.home_outlined,
+          strings.navigationDiscover,
+        ),
+        AppTab.watch => (
+          tab,
+          Icons.play_circle_outline_rounded,
+          strings.navigationRecommend,
+        ),
+        AppTab.profile => (
+          tab,
+          Icons.account_circle_outlined,
+          strings.navigationProfile,
+        ),
+      },
+    );
     final buttons = [
       for (final (tab, icon, label) in destinations)
         Semantics(
@@ -758,7 +795,7 @@ class _NavigationBar extends StatelessWidget {
     ];
     final border = BorderSide(color: palette.line);
     return Material(
-      color: palette.dark ? night : Colors.white,
+      color: color ?? (palette.dark ? night : Colors.white),
       child: DecoratedBox(
         decoration: BoxDecoration(
           border: switch (edge) {

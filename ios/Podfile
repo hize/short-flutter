@@ -31,6 +31,7 @@ target 'Runner' do
   use_frameworks! :linkage => :static
 
   pod 'TPNiOS', '6.6.20'
+  pod 'TPNMediationAdxSmartdigimktAdapter', '6.5.85.2.1'
   pod 'TPNMediationPangleAdapter', '8.4.0.5.2.1'
 
   flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))

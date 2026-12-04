@@ -8,6 +8,7 @@ import 'package:pointycastle/export.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:storyframe/app_language.dart';
 import 'package:storyframe/ndp.dart';
+import 'package:storyframe/startup_configuration.dart';
 
 const _uuid = '3D9F7345-ADD7-4690-8C5B-6556ADF159EA';
 const _events = [
@@ -45,6 +46,76 @@ void main() {
     preferences = await SharedPreferences.getInstance();
   });
 
+  test('startup loads ad placements and tabs with one NDP GET', () async {
+    const config = {
+      'mRewardAd': ' reward-placement ',
+      'intstAsReward': ' ',
+      'tabsV2': [
+        {'type': 'my'},
+        {'type': 'dramaFeedV4', 'isDefault': true, 'bottomTabColor': '#1F1F1F'},
+        {'type': 'recommend'},
+        {'type': 'home', 'enabled': false},
+        {'type': 'task'},
+      ],
+      'tabs': [
+        {'type': 'home'},
+      ],
+    };
+    final request = _ReportRequest((headers) {
+      final json = jsonEncode(config);
+      return _ReportResponse(
+        200,
+        ndpEnabled
+            ? base64.encode(
+                _crypt(
+                  utf8.encode(json),
+                  headers['x-vi-session']!,
+                  encrypt: true,
+                ),
+              )
+            : json,
+      );
+    });
+    final client = _ReportClient(request);
+    final startup = await HttpOverrides.runZoned(
+      () => StartupConfiguration.load(NdpClient(preferences)),
+      createHttpClient: (_) => client,
+    );
+
+    final headers = request.headers.values;
+    expect(client.getCount, 1);
+    expect(client.postCount, 0);
+    expect(client.uri.host, 'api.shortplaylets.com');
+    expect(client.uri.hasQuery, isFalse);
+    expect(headers['ndp'], ndpEnabled ? '1' : isNull);
+    expect(
+      ndpEnabled
+          ? _decrypt(client.uri.pathSegments.single, headers['x-vi-session']!)
+          : client.uri.path,
+      '/overseas/configs/public',
+    );
+    expect(startup.rewardedPlacement, 'reward-placement');
+    expect(startup.interstitialPlacement, isNull);
+    expect(startup.tabs, [AppTab.profile, AppTab.watch]);
+    expect(startup.initialTab, AppTab.watch);
+    expect(startup.tabColors[AppTab.watch]?.toARGB32(), 0xff1f1f1f);
+    expect(client.closed, isTrue);
+  });
+
+  test('startup safely defaults when the request fails', () async {
+    final client = _ReportClient(
+      _ReportRequest((_) => _ReportResponse(503, '')),
+    );
+    final configuration = await HttpOverrides.runZoned(
+      () => StartupConfiguration.load(NdpClient(preferences)),
+      createHttpClient: (_) => client,
+    );
+
+    expect(configuration, same(StartupConfiguration.defaults));
+    expect(client.getCount, 1);
+    expect(client.closed, isTrue);
+  });
+
   test(
     'report wraps the route and sends separately encrypted gzip bytes',
     () async {
@@ -71,7 +142,7 @@ void main() {
       final iv = headers['x-vi-session']!;
       expect(iv, matches(RegExp(r'^[A-Za-z0-9]{8}$')));
       expect(uri.scheme, 'https');
-      expect(uri.host, 'api.dramaspots.com');
+      expect(uri.host, 'api.shortplaylets.com');
       expect(uri.hasQuery, isFalse);
       expect(headers['ndp'], ndpEnabled ? '1' : isNull);
       if (ndpEnabled) {
@@ -161,7 +232,7 @@ void main() {
     final body = utf8.decode(request.body);
     expect(response, serverResponse);
     expect(uri.scheme, 'https');
-    expect(uri.host, 'api.dramaspots.com');
+    expect(uri.host, 'api.shortplaylets.com');
     expect(uri.hasQuery, isFalse);
     expect(
       ndpEnabled ? _decrypt(uri.pathSegments.single, iv) : uri.path,
@@ -235,10 +306,18 @@ class _ReportClient extends Fake implements HttpClient {
   final _ReportRequest request;
   late Uri uri;
   bool closed = false;
+  int getCount = 0;
   int postCount = 0;
 
   @override
   Duration? connectionTimeout;
+
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) async {
+    getCount++;
+    uri = url;
+    return request;
+  }
 
   @override
   Future<HttpClientRequest> postUrl(Uri url) async {

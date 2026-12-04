@@ -60,15 +60,17 @@ class DiscoverPage extends StatelessWidget {
           children: [
             const Flexible(child: Wordmark()),
             const SizedBox(width: 12),
-            TextButton.icon(
+            IconButton(
+              tooltip: strings.searchButton,
               onPressed: onSearch,
-              style: TextButton.styleFrom(
+              icon: const Icon(Icons.search_rounded, size: 22),
+              style: IconButton.styleFrom(
                 backgroundColor: palette.control,
                 foregroundColor: palette.text,
-                minimumSize: const Size(0, 44),
+                fixedSize: const Size.square(48),
+                padding: EdgeInsets.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
-              icon: const Icon(Icons.search_rounded, size: 18),
-              label: Text(strings.searchButton),
             ),
           ],
         ),

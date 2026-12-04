@@ -11,7 +11,11 @@ import 'package:secmtp_sdk/at_listener.dart';
 import 'package:secmtp_sdk/at_rewarded.dart';
 import 'package:secmtp_sdk/at_rewarded_response.dart';
 
-typedef ShowRewardedAd = Future<bool> Function();
+import 'startup_configuration.dart';
+
+enum RewardedAdResult { completed, loadFailed, incomplete }
+
+typedef ShowRewardedAd = Future<RewardedAdResult> Function();
 typedef AdEventReporter =
     void Function(String event, String action, Map<String, Object?> context);
 
@@ -20,7 +24,11 @@ const _setupTimeout = Duration(seconds: 20);
 const _showTimeout = Duration(minutes: 3);
 
 class TopOnRewardedAds {
-  TopOnRewardedAds({AdEventReporter? onEvent}) : _onEvent = onEvent;
+  TopOnRewardedAds({
+    required Future<StartupConfiguration> startupConfiguration,
+    AdEventReporter? onEvent,
+  }) : _startupConfiguration = startupConfiguration,
+       _onEvent = onEvent;
 
   static const _mixChannel = MethodChannel('com.shortflick.playlets/topon_mix');
   static const _ios = (
@@ -44,49 +52,60 @@ class TopOnRewardedAds {
     ),
   );
 
+  final Future<StartupConfiguration> _startupConfiguration;
   final AdEventReporter? _onEvent;
   bool _initialized = false;
   bool _busy = false;
 
-  Future<bool> show() async {
-    if (kIsWeb || _busy) return false;
+  Future<RewardedAdResult> show() async {
+    if (kIsWeb || _busy) return RewardedAdResult.incomplete;
     final platform = defaultTargetPlatform;
     final config = switch (platform) {
       TargetPlatform.iOS => _ios,
       TargetPlatform.android => _android,
       _ => null,
     };
-    if (config == null ||
-        config.appId.isEmpty ||
-        config.appKey.isEmpty ||
-        config.rewarded == config.interstitial) {
-      return false;
+    if (config == null || config.appId.isEmpty || config.appKey.isEmpty) {
+      return RewardedAdResult.incomplete;
     }
 
     _busy = true;
     try {
+      final startup = await _startupConfiguration;
+      final rewarded = startup.rewardedPlacement ?? config.rewarded;
+      final interstitial = startup.interstitialPlacement ?? config.interstitial;
+      if (rewarded == interstitial) return RewardedAdResult.incomplete;
+
       if (!_initialized) {
         final sdk = ATInitManger;
-        // Some native plugin versions omit the logging method completion.
+        // The Android plugin applies these settings without sending a reply.
         sdk.setLogEnabled(logEnabled: false).ignore();
+        if (kDebugMode) {
+          sdk.setChannelStr(channelStr: 'dev').ignore();
+        }
         final result = await sdk
             .initSDK(appidStr: config.appId, appidkeyStr: config.appKey)
             .timeout(_setupTimeout);
-        if (platform == TargetPlatform.iOS && result != 'succeed') return false;
+        if (platform == TargetPlatform.iOS && result != 'succeed') {
+          return RewardedAdResult.incomplete;
+        }
         if (platform == TargetPlatform.android) {
           await sdk.start().timeout(_setupTimeout);
         }
         _initialized = true;
       }
-      return await _showMix(config.rewarded, config.interstitial);
+      return await _showMix(rewarded, interstitial);
     } catch (_) {
-      return false;
+      return RewardedAdResult.incomplete;
     } finally {
       _busy = false;
     }
   }
 
-  Future<bool> _showMix(String rewarded, String interstitial) async {
+  Future<RewardedAdResult> _showMix(
+    String rewarded,
+    String interstitial,
+  ) async {
     final candidates = [
       if (rewarded.isNotEmpty)
         _AdCandidate(_AdFormat.rewarded, rewarded, _onEvent),
@@ -97,7 +116,7 @@ class TopOnRewardedAds {
       final ready = (await Future.wait(
         candidates.map((ad) => ad.prepare()),
       )).whereType<_AdCandidate>().toList();
-      if (ready.isEmpty) return false;
+      if (ready.isEmpty) return RewardedAdResult.loadFailed;
       if (ready.length == 1) return await ready.single.display();
 
       String? placement;
@@ -108,9 +127,11 @@ class TopOnRewardedAds {
             })
             .timeout(_loadTimeout);
       } catch (_) {
-        return false;
+        return RewardedAdResult.incomplete;
       }
-      if (placement != rewarded && placement != interstitial) return false;
+      if (placement != rewarded && placement != interstitial) {
+        return RewardedAdResult.incomplete;
+      }
       final winner = ready.firstWhere((ad) => ad.placement == placement);
       _onEvent?.call('MixBidding', 'show', {
         'scene': 'drama',
@@ -235,7 +256,7 @@ class _AdCandidate {
     return _loaded.future;
   }
 
-  Future<bool> display() async {
+  Future<RewardedAdResult> display() async {
     _presenting = true;
     final shown = _isRewarded
         ? ATRewardedManager.showRewardedVideoWithShowConfig(
@@ -254,13 +275,14 @@ class _AdCandidate {
         onError: (Object error) => _failShow({}, error.toString()),
       ),
     );
-    return _closed.future.timeout(
+    final completed = await _closed.future.timeout(
       _showTimeout,
       onTimeout: () {
         _failShow({}, 'Ad display timed out.');
         return false;
       },
     );
+    return completed ? RewardedAdResult.completed : RewardedAdResult.incomplete;
   }
 
   void _rewardedCallback(ATRewardResponse event) {

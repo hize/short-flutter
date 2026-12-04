@@ -17,21 +17,16 @@ const plusEnabled = bool.fromEnvironment(
 enum ProfilePage { history, saved, plus, language, feedback, about }
 
 class Profile extends StatelessWidget {
-  const Profile({
-    super.key,
-    required this.library,
-    required this.onPage,
-    this.onRewards,
-  });
+  const Profile({super.key, required this.library, required this.onPage});
   final Library library;
   final ValueChanged<ProfilePage> onPage;
-  final VoidCallback? onRewards;
 
   @override
   Widget build(BuildContext context) {
     final strings = AppLocalizations.of(context);
     return PageBody(
       storageKey: 'profile',
+      topPadding: 28,
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -79,12 +74,6 @@ class Profile extends StatelessWidget {
             icon: Icons.favorite_border_rounded,
             onTap: () => onPage(ProfilePage.saved),
           ),
-          if (onRewards != null)
-            _Row(
-              strings.profileRewards,
-              icon: Icons.account_balance_wallet_outlined,
-              onTap: onRewards,
-            ),
         ]),
         const SizedBox(height: 15),
         _Group([

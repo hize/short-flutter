@@ -16,6 +16,9 @@ class Palette {
   Palette(BuildContext context)
     : dark = Theme.of(context).brightness == Brightness.dark;
 
+  Palette.forBrightness(Brightness brightness)
+    : dark = brightness == Brightness.dark;
+
   final bool dark;
 
   Color get text => dark ? const Color(0xffedf1f2) : ink;
@@ -220,10 +223,12 @@ class PageBody extends StatelessWidget {
     required this.children,
     this.storageKey,
     this.maxContentWidth = 704,
+    this.topPadding = 14,
   });
   final List<Widget> children;
   final String? storageKey;
   final double maxContentWidth;
+  final double topPadding;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -234,7 +239,7 @@ class PageBody extends StatelessWidget {
           : ((width - maxContentWidth) / 2).clamp(28.0, double.infinity);
       return ListView(
         key: storageKey == null ? null : PageStorageKey(storageKey),
-        padding: EdgeInsets.fromLTRB(gutter, 14, gutter, 20),
+        padding: EdgeInsets.fromLTRB(gutter, topPadding, gutter, 20),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         children: children,
       );

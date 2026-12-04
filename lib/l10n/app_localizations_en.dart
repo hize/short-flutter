@@ -174,9 +174,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get playerBack => 'Back';
 
   @override
-  String get playerNowPlaying => 'NOW PLAYING';
-
-  @override
   String get playerEpisodes => 'Episodes';
 
   @override
@@ -290,9 +287,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get profileLanguage => 'Language';
-
-  @override
-  String get profileRewards => 'Rewards';
 
   @override
   String get webPageLoadFailed =>

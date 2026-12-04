@@ -188,9 +188,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get playerBack => 'Volver';
 
   @override
-  String get playerNowPlaying => 'EN REPRODUCCIÓN';
-
-  @override
   String get playerEpisodes => 'Episodios';
 
   @override
@@ -310,9 +307,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get profileLanguage => 'Idioma';
-
-  @override
-  String get profileRewards => 'Recompensas';
 
   @override
   String get webPageLoadFailed =>

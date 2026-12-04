@@ -7,11 +7,17 @@ PODS:
   - Ads-Global/PangleSDK (8.4.0.5)
   - Ads-Global/TikTokBusinessSDK (8.4.0.5)
   - Flutter (1.0.0)
+  - GoogleUserMessagingPlatform (3.1.0)
   - secmtp_sdk (1.0.18):
     - Flutter
+  - SmartdigimktSDK (6.5.85):
+    - GoogleUserMessagingPlatform
   - TPNiOS (6.6.20):
     - TPNiOS/TPNSDK (= 6.6.20)
   - TPNiOS/TPNSDK (6.6.20)
+  - TPNMediationAdxSmartdigimktAdapter (6.5.85.2.1):
+    - SmartdigimktSDK (= 6.5.85)
+    - TPNiOS (>= 6.5.60)
   - TPNMediationPangleAdapter (8.4.0.5.2.1):
     - Ads-Global (= 8.4.0.5)
     - TPNiOS (>= 6.5.60)
@@ -20,12 +26,16 @@ DEPENDENCIES:
   - Flutter (from `Flutter`)
   - secmtp_sdk (from `.symlinks/plugins/secmtp_sdk/ios`)
   - TPNiOS (= 6.6.20)
+  - TPNMediationAdxSmartdigimktAdapter (= 6.5.85.2.1)
   - TPNMediationPangleAdapter (= 8.4.0.5.2.1)
 
 SPEC REPOS:
   trunk:
     - Ads-Global
+    - GoogleUserMessagingPlatform
+    - SmartdigimktSDK
     - TPNiOS
+    - TPNMediationAdxSmartdigimktAdapter
     - TPNMediationPangleAdapter
 
 EXTERNAL SOURCES:
@@ -37,10 +47,13 @@ EXTERNAL SOURCES:
 SPEC CHECKSUMS:
   Ads-Global: 9522a223870ade435033e8857fb99393cf98b2ce
   Flutter: 71a624a5bc0c04062bf19101d501e466baf2fb47
+  GoogleUserMessagingPlatform: befe603da6501006420c206222acd449bba45a9c
   secmtp_sdk: f87d02c99e1ccf3e319269e9f70497398a6b5428
+  SmartdigimktSDK: ae17338c3b7eb8bada459c366fef1abdedfd6f18
   TPNiOS: b09cf4786ffe775accef300f84252d310eec2e0b
+  TPNMediationAdxSmartdigimktAdapter: 1c46a8490ebde1e2ee1606aa8c2207bb595f024d
   TPNMediationPangleAdapter: 60aadb75c99bfc9fc8d7e1fb1826844a3dda9ddc
 
-PODFILE CHECKSUM: 025395d2056b8be7c1878d1b222144c017269fd9
+PODFILE CHECKSUM: f63c211c8a075bcae85c623975274b99fd588b65
 
 COCOAPODS: 1.16.2

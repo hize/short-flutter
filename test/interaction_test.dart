@@ -10,24 +10,27 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:storyframe/app_language.dart';
 import 'package:storyframe/catalog.dart';
+import 'package:storyframe/design.dart';
 import 'package:storyframe/l10n/app_localizations.dart';
 import 'package:storyframe/library.dart';
 import 'package:storyframe/main.dart';
 import 'package:storyframe/player.dart';
 import 'package:storyframe/profile.dart';
 import 'package:storyframe/reporting.dart';
+import 'package:storyframe/rewarded_ads.dart';
+import 'package:storyframe/startup_configuration.dart';
 import 'package:storyframe/story.dart';
 
 void main() {
   late SharedPreferences preferences;
   late Library library;
-  late Future<bool> Function() showAd;
+  late ShowRewardedAd showAd;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     preferences = await SharedPreferences.getInstance();
     library = Library(preferences);
-    showAd = () async => true;
+    showAd = () async => RewardedAdResult.completed;
   });
 
   tearDown(() => library.dispose());
@@ -50,6 +53,7 @@ void main() {
     Future<CatalogPage> Function(int)? feed,
     EpisodeUrlLoader? playback,
     AppReporting? reporting,
+    Future<StartupConfiguration>? startupConfiguration,
   }) => Storyframe(
     library: library,
     loadHome: home ?? (_) async => page(stories, cardItems: [stories.first]),
@@ -57,6 +61,7 @@ void main() {
     showRewardedAd: () => showAd(),
     loadPlaybackUrl: playback,
     reporting: reporting,
+    startupConfiguration: startupConfiguration,
   );
 
   Future<void> start(WidgetTester tester, {Storyframe? application}) async {
@@ -71,6 +76,69 @@ void main() {
     await tester.tap(target);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('startup controls tab order, initial tab and back target', (
+    tester,
+  ) async {
+    var feedLoads = 0;
+    await start(
+      tester,
+      application: app(
+        library,
+        feed: (_) async {
+          feedLoads++;
+          return page(stories);
+        },
+        startupConfiguration: Future.value(
+          StartupConfiguration.fromJson({
+            'tabsV2': [],
+            'tabs': [
+              {'type': 'my'},
+              {'type': 'recommendV2', 'isDefault': true},
+            ],
+          }),
+        ),
+      ),
+    );
+    final profile = find.text('Profile');
+    final recommend = find.text('Recommend');
+    expect(find.text('Discover'), findsNothing);
+    expect(
+      tester.getCenter(profile).dx,
+      lessThan(tester.getCenter(recommend).dx),
+    );
+    expect(feedLoads, 1);
+    expect(find.text('All episodes'), findsOneWidget);
+
+    await tap(tester, profile);
+    expect(find.text('Watch history'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('All episodes'), findsOneWidget);
+    expect(feedLoads, 1);
+  });
+
+  testWidgets('startup response keeps a tab the user already selected', (
+    tester,
+  ) async {
+    final startup = Completer<StartupConfiguration>();
+    await start(
+      tester,
+      application: app(library, startupConfiguration: startup.future),
+    );
+    await tap(tester, find.text('Profile'));
+    startup.complete(
+      StartupConfiguration.fromJson({
+        'tabsV2': [
+          {'type': 'dramaFeedV4', 'isDefault': true},
+          {'type': 'myV2'},
+        ],
+      }),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Discover'), findsNothing);
+    expect(find.text('Watch history'), findsOneWidget);
+  });
 
   testWidgets('defaults to English and keeps the chosen app language', (
     tester,
@@ -94,7 +162,9 @@ void main() {
         },
       ),
     );
-    expect(find.text('Search'), findsOneWidget);
+    expect(find.text('Search'), findsNothing);
+    expect(find.byTooltip('Search'), findsOneWidget);
+    expect(tester.getSize(find.byTooltip('Search')), const Size.square(48));
     await tap(tester, find.text('Recommend'));
     await tap(tester, find.text('Profile'));
     await tap(tester, find.text('Dark appearance'));
@@ -102,7 +172,7 @@ void main() {
     await tap(tester, find.text('Español'));
     expect(find.text('Idioma'), findsOneWidget);
     await tap(tester, find.text('Descubrir'));
-    await tap(tester, find.text('Buscar'));
+    await tap(tester, find.byTooltip('Buscar'));
     expect(find.text('Descubre historias'), findsOneWidget);
     await tap(tester, find.text('Para ti'));
     await tap(tester, find.text('Todos los episodios'));
@@ -111,8 +181,6 @@ void main() {
     final unlock = find.text('Ver anuncio para desbloquear');
     expect(unlock, findsOneWidget);
     expect(Theme.of(tester.element(unlock)).brightness, Brightness.dark);
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await tap(tester, find.bySemanticsLabel('Volver'));
@@ -133,7 +201,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Descobrir'), findsOneWidget);
     expect(
-      Theme.of(tester.element(find.text('Buscar'))).brightness,
+      Theme.of(tester.element(find.byTooltip('Buscar'))).brightness,
       Brightness.dark,
     );
     await tester.pumpWidget(const SizedBox());
@@ -310,8 +378,6 @@ void main() {
     await tap(tester, find.bySemanticsLabel('Episode 7, locked'));
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
     await tap(tester, find.bySemanticsLabel('Back'));
     await reporting.flush();
 
@@ -323,8 +389,8 @@ void main() {
       'feed',
       'playback',
       'episode_picker',
+      'playback',
       'episode_unlock',
-      'episode_picker',
       'playback',
       'feed',
     ]);
@@ -356,7 +422,7 @@ void main() {
     await tester.pumpWidget(app(library));
     await tester.pumpAndSettle();
     final watch = find.text('Recommend');
-    final search = find.text('Search');
+    final search = find.byTooltip('Search');
     expect(tester.getRect(search).right, lessThanOrEqualTo(364));
     expect(tester.getCenter(watch).dy, greaterThan(560));
     await tap(tester, search);
@@ -389,6 +455,45 @@ void main() {
     expect(tester.getRect(find.byType(TextField)).left, greaterThan(180));
     expect(find.text('After the Rain'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('keeps Profile content below the Duo top safe area', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewPadding);
+
+    void display(Size size, FakeViewPadding safe) {
+      tester.view.physicalSize = size;
+      tester.view.padding = safe;
+      tester.view.viewPadding = safe;
+    }
+
+    const cover = FakeViewPadding(right: 102, bottom: 28);
+    display(const Size(466, 678), cover);
+    await tester.pumpWidget(app(library));
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('Profile'));
+
+    final profile = find.byType(Profile);
+    final strings = AppLocalizations.of(tester.element(profile));
+    final heading = find.descendant(
+      of: profile,
+      matching: find.text(strings.profileSpace),
+    );
+    expect(tester.getTopLeft(heading).dy, greaterThanOrEqualTo(cover.top + 28));
+
+    const unfolded = FakeViewPadding(top: 50, right: 20, bottom: 30);
+    display(const Size(669, 951), unfolded);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(heading).dy,
+      greaterThanOrEqualTo(unfolded.top + 28),
+    );
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -427,6 +532,42 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('fills the unfolded Duo with cover art and insets controls', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(466, 678);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewPadding);
+    await tester.pumpWidget(app(library));
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('Start watching'));
+
+    const unfolded = Size(669, 951);
+    const safe = FakeViewPadding(left: 17, top: 50, right: 30, bottom: 30);
+    tester.view.physicalSize = unfolded;
+    tester.view.padding = safe;
+    tester.view.viewPadding = safe;
+    await tester.pumpAndSettle();
+
+    final cover = find.descendant(
+      of: find.byType(StoryPlayer),
+      matching: find.byType(StoryCover),
+    );
+    expect(tester.getRect(cover), Offset.zero & unfolded);
+    expect(tester.widget<StoryCover>(cover).fit, BoxFit.cover);
+
+    expect(find.byIcon(Icons.list_rounded), findsNothing);
+    final back = tester.getRect(find.bySemanticsLabel('Back'));
+    final episodes = tester.getRect(find.bySemanticsLabel('Episodes'));
+    expect(back.left, greaterThanOrEqualTo(safe.left));
+    expect(back.top, greaterThanOrEqualTo(safe.top));
+    expect(episodes.right, lessThanOrEqualTo(unfolded.width - safe.right));
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('retains the player and episode sheet as the Duo unfolds', (
     tester,
   ) async {
@@ -450,7 +591,7 @@ void main() {
   });
 
   testWidgets(
-    'only requests an eligible detail episode and reloads on unlock',
+    'dismisses the picker and loads the locked episode after ad loading fails',
     (tester) async {
       final requested = <(String, int)>[];
       await start(
@@ -466,13 +607,19 @@ void main() {
       await tap(tester, find.text('Start watching'));
       expect(requested, [('demo:0', 1)]);
       await tap(tester, find.text('All episodes'));
-      await tap(tester, find.bySemanticsLabel('Episode 7, locked'));
-      showAd = () async => false;
-      await tap(tester, find.text('Watch ad to unlock'));
+      final lockedEpisode = find.bySemanticsLabel('Episode 7, locked');
+      await tester.ensureVisible(lockedEpisode);
+      await tester.tap(lockedEpisode);
+      await tester.pump();
+      expect(find.text('YOUR STORY'), findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.text('Unlock episode 07'), findsOneWidget);
       expect(requested, [('demo:0', 1)]);
-      showAd = () async => true;
+      showAd = () async => RewardedAdResult.loadFailed;
       await tap(tester, find.text('Watch ad to unlock'));
       expect(requested, [('demo:0', 1), ('demo:0', 7)]);
+      expect(library.unlockedFor('demo:0'), {7});
+      expect(find.byType(BottomSheet), findsNothing);
       await tester.binding.setSurfaceSize(const Size(669, 951));
       await tester.pumpAndSettle(const Duration(seconds: 3));
       expect(requested, [('demo:0', 1), ('demo:0', 7)]);
@@ -492,29 +639,67 @@ void main() {
             pending.putIfAbsent(episode, Completer<Uri>.new).future,
       ),
     );
-    await tap(tester, find.text('Start watching'));
-    await tap(tester, find.text('All episodes'));
+
+    Future<void> tapWhileLoading(Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
+    }
+
+    void expectEpisodeHeader(String number) {
+      final back = find.bySemanticsLabel('Back');
+      final label = find.text('EPISODE $number');
+      expect(label, findsOneWidget);
+      expect(find.text('NOW PLAYING'), findsNothing);
+      expect(tester.widget<Text>(label).style?.color, Colors.white);
+
+      final backBounds = tester.getRect(back);
+      final labelBounds = tester.getRect(label);
+      expect(backBounds.size, const Size.square(44));
+      expect(tester.getSemantics(back).rect.size, backBounds.size);
+      expect(labelBounds.left, closeTo(backBounds.right + 8, 0.1));
+      expect(labelBounds.center.dy, closeTo(backBounds.center.dy, 0.1));
+
+      final row = tester.element(back).findAncestorWidgetOfExactType<Row>()!;
+      final backgrounds = find.descendant(
+        of: find.byWidget(row),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is DecoratedBox || widget is ColoredBox,
+        ),
+      );
+      expect(find.ancestor(of: label, matching: backgrounds), findsNothing);
+    }
+
+    await tapWhileLoading(find.text('Start watching'));
+    expectEpisodeHeader('01');
+    await tapWhileLoading(find.text('All episodes'));
     expect(find.text('Current episode 1'), findsOneWidget);
-    await tap(tester, find.bySemanticsLabel('Episode 2'));
-    expect(find.text('EPISODE 02'), findsOneWidget);
+    await tapWhileLoading(find.bySemanticsLabel('Episode 2'));
+    expectEpisodeHeader('02');
     expect(find.text('EPISODE 01'), findsNothing);
     expect(pending.keys, [1, 2]);
 
-    await tap(tester, find.text('All episodes'));
+    await tapWhileLoading(find.text('All episodes'));
     expect(find.text('Current episode 2'), findsOneWidget);
-    await tap(tester, find.bySemanticsLabel('Episode 5'));
+    await tapWhileLoading(find.bySemanticsLabel('Episode 5'));
     expect(pending.keys, [1, 2, 5]);
     await tester.binding.setSurfaceSize(const Size(466, 410));
     pending[1]!.completeError(const FormatException('Stale first request.'));
     pending[2]!.completeError(const FormatException('Stale second request.'));
-    await tester.pumpAndSettle();
+    await tester.pump();
     final current = find.text('EPISODE 05');
-    expect(current, findsOneWidget);
+    expectEpisodeHeader('05');
     expect(tester.getRect(current).bottom, lessThan(145));
-    expect(find.text('Loading episode…'), findsOneWidget);
+    final spinner = find.byType(CircularProgressIndicator);
+    expect(spinner, findsOneWidget);
+    final progress = tester.widget<CircularProgressIndicator>(spinner);
+    expect(progress.value, isNull);
+    expect(progress.semanticsLabel, 'Loading episode…');
+    expect(find.text('Loading episode…'), findsNothing);
     expect(find.text('Retry playback'), findsNothing);
 
-    await tap(tester, find.bySemanticsLabel('Episodes').first);
+    await tapWhileLoading(find.bySemanticsLabel('Episodes'));
     expect(find.text('Current episode 5'), findsOneWidget);
     final selected = find.byWidgetPredicate(
       (widget) =>
@@ -527,6 +712,7 @@ void main() {
     pending[5]!.completeError(const FormatException('No video in this test.'));
     await tester.pumpAndSettle(const Duration(seconds: 3));
     expect(current, findsOneWidget);
+    expect(spinner, findsNothing);
     expect(find.text('Retry playback'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
@@ -592,6 +778,8 @@ void main() {
     await tap(tester, find.text('Recommend'));
     expect(requested, [('demo:0', 1)]);
     expect(feedPlayer().playbackActive, isTrue);
+    expect(find.text('NOW PLAYING'), findsNothing);
+    expect(find.byIcon(Icons.list_rounded), findsOneWidget);
     await tap(tester, find.text('All episodes'));
     expect(requested, [('demo:0', 1), ('demo:0', 1)]);
     expect(feedPlayer().playbackActive, isFalse);
@@ -615,7 +803,8 @@ void main() {
     expect(find.text('The Other Side of Us'), findsNothing);
     await tester.drag(find.byType(ListView).first, const Offset(0, 550));
     await tester.pumpAndSettle();
-    await tap(tester, find.text('Search'));
+    await tap(tester, find.byTooltip('Search'));
+    expect(find.text('Discover stories'), findsOneWidget);
     const query = '  rOmAnCe   RAIN  ';
     await tester.enterText(find.byType(TextField), query);
     await tester.pumpAndSettle();
@@ -624,7 +813,7 @@ void main() {
     expect(find.text('A Second First Kiss'), findsNothing);
     expect(find.text('The Last Secret'), findsNothing);
     await tap(tester, find.text('After the Rain'));
-    expect(find.text('NOW PLAYING'), findsOneWidget);
+    expect(find.text('EPISODE 01'), findsOneWidget);
     expect(find.text('Discover'), findsNothing);
     await tap(tester, find.bySemanticsLabel('Back'));
     expect(find.text(query), findsOneWidget);
@@ -657,16 +846,18 @@ void main() {
     await tap(tester, find.text('All episodes'));
     await tap(tester, find.bySemanticsLabel('Episode 7, locked'));
     expect(find.text('Unlock episode 07'), findsOneWidget);
-    showAd = () async => false;
+    expect(find.text('YOUR STORY'), findsNothing);
+    showAd = () async => RewardedAdResult.incomplete;
     await tap(tester, find.text('Watch ad to unlock'));
     expect(find.text('Unlock episode 07'), findsOneWidget);
     expect(library.episodeFor(stories[0].id), 6);
     expect(library.unlockedFor(stories[0].id), isEmpty);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    showAd = () async => true;
+    showAd = () async => RewardedAdResult.completed;
     expect(find.text('Unlock episode 07'), findsNothing);
-    expect(find.text('YOUR STORY'), findsOneWidget);
+    expect(find.text('YOUR STORY'), findsNothing);
+    await tap(tester, find.text('All episodes'));
     await tap(tester, find.bySemanticsLabel('Episode 7, locked'));
     await tap(tester, find.text('Watch ad to unlock'));
     expect(find.text('YOUR STORY'), findsNothing);
@@ -715,7 +906,7 @@ void main() {
     await tap(tester, find.text('My list'));
     expect(find.textContaining('Your list is empty.'), findsOneWidget);
     await tap(tester, find.text('Discover'));
-    await tap(tester, find.text('Search'));
+    await tap(tester, find.byTooltip('Search'));
     await tap(tester, find.text('After the Rain'));
     await tap(tester, find.text('All episodes'));
     await tap(tester, find.bySemanticsLabel('Episode 5'));
@@ -813,34 +1004,49 @@ void main() {
     await tap(tester, locked);
     final title = find.text('Unlock episode $number');
     final button = find.widgetWithText(FilledButton, 'Watch ad to unlock');
+    final description = find.text(
+      'Watch a short ad to unlock this episode and continue the story.',
+    );
     expectSurface(title);
     expect(textColor(title), text);
+    final lock = find.byIcon(Icons.lock_outline_rounded);
+    expect(tester.widget<Icon>(lock).color, accent);
+    expect(tester.getRect(lock).right, lessThan(tester.getRect(title).left));
+    expect(tester.getSize(button).height, greaterThanOrEqualTo(52));
+    expect(
+      tester.getTopLeft(description).dy,
+      greaterThan(tester.getBottomLeft(button).dy),
+    );
+    expect(tester.widget<Text>(description).textAlign, TextAlign.center);
     expect(
       tester.widget<FilledButton>(button).style?.backgroundColor?.resolve({}),
       accent,
     );
 
-    final ad = Completer<bool>();
+    final ad = Completer<RewardedAdResult>();
     showAd = () => ad.future;
     await tester.tap(button);
     await tester.pump();
     final pending = find.text('Preparing ad…');
     expectSurface(pending);
     expect(textColor(pending), muted);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(button, findsNothing);
     expect(library.unlockedFor(storyId), isEmpty);
 
-    ad.complete(false);
+    ad.complete(RewardedAdResult.incomplete);
     await tester.pumpAndSettle();
     final error = find.text(
       'Ad unavailable or closed before completion. Try again.',
     );
     expectSurface(error);
     expect(textColor(error), Theme.of(tester.element(error)).colorScheme.error);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(button, findsOneWidget);
     expect(library.episodeFor(storyId), 1);
     expect(library.unlockedFor(storyId), isEmpty);
 
-    showAd = () async => true;
+    showAd = () async => RewardedAdResult.completed;
     await tap(tester, button);
     expect(find.byType(BottomSheet), findsNothing);
     expect(find.text('EPISODE $number'), findsOneWidget);
@@ -876,7 +1082,7 @@ void main() {
     restored.dispose();
 
     await tap(tester, find.text('Discover'));
-    await tap(tester, find.text('Search'));
+    await tap(tester, find.byTooltip('Search'));
     final field = find.byType(TextField);
     final fieldContext = tester.element(field);
     expect(Theme.of(fieldContext).brightness, Brightness.dark);

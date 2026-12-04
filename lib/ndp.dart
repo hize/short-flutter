@@ -14,7 +14,7 @@ const ndpEnabled = bool.fromEnvironment(
   defaultValue: true,
 );
 
-const _host = 'api.dramaspots.com';
+const _host = 'api.shortplaylets.com';
 const _package = 'com.shortflick.playlets';
 const _version = '1.0.0.1';
 const _timeout = Duration(seconds: 12);

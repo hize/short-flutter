@@ -383,12 +383,6 @@ abstract class AppLocalizations {
   /// **'Back'**
   String get playerBack;
 
-  /// No description provided for @playerNowPlaying.
-  ///
-  /// In en, this message translates to:
-  /// **'NOW PLAYING'**
-  String get playerNowPlaying;
-
   /// No description provided for @playerEpisodes.
   ///
   /// In en, this message translates to:
@@ -580,12 +574,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Language'**
   String get profileLanguage;
-
-  /// No description provided for @profileRewards.
-  ///
-  /// In en, this message translates to:
-  /// **'Rewards'**
-  String get profileRewards;
 
   /// No description provided for @webPageLoadFailed.
   ///
