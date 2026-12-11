@@ -41,30 +41,26 @@ class DiscoverPage extends StatelessWidget {
     final featuredIds = cardItems.map((story) => story.id).toSet();
     final content = PageBody(
       storageKey: 'discover',
-      maxContentWidth: 850,
-      topPadding: 24,
+      maxContentWidth: PageHeader.maxContentWidth,
+      topPadding: PageHeader.topPadding,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Flexible(child: Wordmark()),
-            const SizedBox(width: 12),
-            IconButton(
-              tooltip: strings.searchButton,
-              onPressed: onSearch,
-              icon: const Icon(Icons.search_rounded, size: 22),
-              style: IconButton.styleFrom(
-                backgroundColor: palette.control,
-                foregroundColor: palette.text,
-                fixedSize: const Size.square(48),
-                padding: EdgeInsets.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
+        PageHeader(
+          title: const Wordmark(),
+          trailing: IconButton(
+            tooltip: strings.searchButton,
+            onPressed: onSearch,
+            icon: const Icon(Icons.search_rounded, size: 22),
+            style: IconButton.styleFrom(
+              backgroundColor: palette.control,
+              foregroundColor: palette.text,
+              fixedSize: const Size.square(PageHeader.minHeight),
+              padding: EdgeInsets.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
-          ],
+          ),
         ),
         if (cardItems.isNotEmpty) ...[
-          const SizedBox(height: 20),
+          const SizedBox(height: 12),
           _FeaturedCarousel(
             key: ValueKey((
               cardItems.length,
@@ -80,6 +76,7 @@ class DiscoverPage extends StatelessWidget {
             strings.discoverContinueWatching,
             caption: strings.discoverViewAll,
             onCaption: onHistory,
+            topPadding: cardItems.isEmpty ? 24 : 12,
           ),
           Align(
             alignment: Alignment.centerLeft,
@@ -98,6 +95,7 @@ class DiscoverPage extends StatelessWidget {
           SectionTitle(
             strings.discoverStoriesForYou,
             caption: strings.discoverCuratedDaily,
+            topPadding: cardItems.isNotEmpty && continueStory == null ? 12 : 24,
           ),
           LayoutBuilder(
             builder: (context, constraints) {
@@ -201,10 +199,17 @@ class _DiscoverScrollLoaderState extends State<_DiscoverScrollLoader> {
 }
 
 class SectionTitle extends StatelessWidget {
-  const SectionTitle(this.title, {super.key, this.caption, this.onCaption});
+  const SectionTitle(
+    this.title, {
+    super.key,
+    this.caption,
+    this.onCaption,
+    this.topPadding = 24,
+  });
   final String title;
   final String? caption;
   final VoidCallback? onCaption;
+  final double topPadding;
 
   @override
   Widget build(BuildContext context) {
@@ -217,7 +222,7 @@ class SectionTitle extends StatelessWidget {
       ),
     );
     return Padding(
-      padding: const EdgeInsets.only(top: 24, bottom: 12),
+      padding: EdgeInsets.only(top: topPadding, bottom: 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
@@ -298,7 +303,7 @@ class _FeaturedCarouselState extends State<_FeaturedCarousel> {
       final stories = widget.stories;
       final heightLimit = math.min(
         MediaQuery.sizeOf(context).height / 3,
-        240.0,
+        212.0,
       );
       final width = constraints.maxWidth;
       final posterWidth = math.min(
@@ -637,54 +642,171 @@ class StoryTile extends StatelessWidget {
   }
 }
 
-class SearchPage extends StatelessWidget {
+class SearchPage extends StatefulWidget {
   const SearchPage({
     super.key,
     required this.catalog,
     required this.query,
-    required this.onSearch,
     required this.onStory,
     required this.onBack,
+    this.searchStories,
     this.footer,
+    this.inPlayback = false,
   });
 
   final List<Story> catalog;
   final TextEditingController query;
-  final ValueChanged<String> onSearch;
   final ValueChanged<Story> onStory;
   final VoidCallback onBack;
+  final Future<List<Story>> Function(String keyword)? searchStories;
   final Widget? footer;
+  final bool inPlayback;
 
+  @override
+  State<SearchPage> createState() => _SearchPageState();
+}
+
+class _SearchPageState extends State<SearchPage> {
+  static const _searchDelay = Duration(milliseconds: 300);
   static final _whitespace = RegExp(r'\s+');
   static final _turkishI = RegExp('[İı]');
 
+  late String _input = widget.query.text;
+  Locale? _locale;
+  Timer? _debounce;
+  List<Story> _results = const [];
+  int _searchRequest = 0;
+  bool _loading = false;
+  bool _failed = false;
+
+  String get _keyword => _input.trim();
+  bool get _remoteSearch => _keyword.isNotEmpty && widget.searchStories != null;
+
   @override
-  Widget build(BuildContext context) {
-    final palette = Palette(context);
-    final strings = AppLocalizations.of(context);
-    final turkish = Localizations.localeOf(context).languageCode == 'tr';
+  void initState() {
+    super.initState();
+    widget.query.addListener(_inputChanged);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final locale = Localizations.localeOf(context);
+    if (_locale == locale) return;
+    _locale = locale;
+    _scheduleSearch();
+  }
+
+  @override
+  void didUpdateWidget(SearchPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.query != widget.query) {
+      oldWidget.query.removeListener(_inputChanged);
+      widget.query.addListener(_inputChanged);
+      _input = widget.query.text;
+      _scheduleSearch();
+    } else if (oldWidget.searchStories != widget.searchStories) {
+      _scheduleSearch();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.query.removeListener(_inputChanged);
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  void _inputChanged() {
+    final input = widget.query.text;
+    if (input == _input) return;
+    final previous = _keyword;
+    setState(() {
+      _input = input;
+      if (_keyword != previous) _scheduleSearch();
+    });
+  }
+
+  void _scheduleSearch() {
+    _debounce?.cancel();
+    _searchRequest++;
+    _results = const [];
+    _loading = _remoteSearch;
+    _failed = false;
+    if (_loading) _debounce = Timer(_searchDelay, () => unawaited(_request()));
+  }
+
+  Future<void> _request() async {
+    _debounce?.cancel();
+    final search = widget.searchStories;
+    final keyword = _keyword;
+    if (search == null || keyword.isEmpty) return;
+    final request = ++_searchRequest;
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    try {
+      final results = await search(keyword);
+      if (!mounted || request != _searchRequest) return;
+      setState(() {
+        _results = results;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted || request != _searchRequest) return;
+      setState(() {
+        _failed = true;
+        _loading = false;
+      });
+    }
+  }
+
+  List<Story> _localMatches() {
+    if (_keyword.isEmpty) return widget.catalog;
+    final turkish = _locale?.languageCode == 'tr';
     String normalize(String value) =>
         (turkish ? value.replaceAll(_turkishI, 'i') : value).toLowerCase();
-
-    final normalizedQuery = normalize(query.text.trim());
-    final exploring = normalizedQuery.isEmpty;
-    final terms = exploring
-        ? const <String>[]
-        : normalizedQuery.split(_whitespace);
-    final matches = catalog.where((story) {
+    final terms = normalize(_keyword).split(_whitespace);
+    return widget.catalog.where((story) {
       final searchable = normalize('${story.title} ${story.genre}');
       return terms.every(searchable.contains);
     }).toList();
+  }
 
-    return PageBody(
-      storageKey: 'search',
+  @override
+  Widget build(BuildContext context) {
+    if (!_remoteSearch) return _buildResults(context, _localMatches());
+    final matches = !_loading && !_failed && _results.isEmpty
+        ? _localMatches()
+        : _results;
+    return _buildResults(context, matches, loading: _loading, failed: _failed);
+  }
+
+  Widget _buildResults(
+    BuildContext context,
+    List<Story> matches, {
+    bool loading = false,
+    bool failed = false,
+  }) {
+    final palette = Palette(context);
+    final strings = AppLocalizations.of(context);
+    final exploring = _keyword.isEmpty;
+    final footer = _remoteSearch ? null : widget.footer;
+    final inPlayback = widget.inPlayback;
+
+    final results = PageBody(
+      storageKey: inPlayback ? 'playbackBrowse' : 'search',
+      topPadding: inPlayback ? 6 : 14,
       children: [
-        TitleBar(strings.searchTitle, onBack),
+        if (!inPlayback) TitleBar(strings.searchTitle, widget.onBack),
         TextField(
-          controller: query,
-          autofocus: true,
-          onChanged: onSearch,
-          onSubmitted: (_) => FocusScope.of(context).unfocus(),
+          controller: widget.query,
+          autofocus: !inPlayback,
+          onSubmitted: (_) {
+            if (_debounce?.isActive == true) unawaited(_request());
+            FocusScope.of(context).unfocus();
+          },
           autocorrect: false,
           textInputAction: TextInputAction.search,
           decoration: InputDecoration(
@@ -692,30 +814,52 @@ class SearchPage extends StatelessWidget {
             labelStyle: TextStyle(color: palette.muted),
             prefixIcon: const Icon(Icons.search_rounded, size: 20),
             prefixIconColor: palette.muted,
-            suffixIcon: query.text.isEmpty
+            suffixIcon: _input.isEmpty
                 ? null
                 : IconButton(
                     tooltip: strings.searchClear,
                     color: palette.muted,
                     icon: const Icon(Icons.close_rounded),
-                    onPressed: () {
-                      query.clear();
-                      onSearch('');
-                    },
+                    onPressed: widget.query.clear,
                   ),
           ),
         ),
-        Semantics(
-          header: true,
-          liveRegion: !exploring && matches.isNotEmpty,
-          value: exploring || matches.isEmpty
-              ? null
-              : strings.searchResultCount(matches.length),
-          child: SectionTitle(
-            exploring ? strings.searchExplore : strings.searchResults,
+        if (inPlayback && exploring)
+          const SizedBox(height: 10)
+        else
+          Semantics(
+            header: true,
+            liveRegion: !exploring && matches.isNotEmpty,
+            value: exploring || matches.isEmpty
+                ? null
+                : strings.searchResultCount(matches.length),
+            child: SectionTitle(
+              exploring ? strings.searchExplore : strings.searchResults,
+            ),
           ),
-        ),
-        if (matches.isEmpty && footer == null)
+        if (loading)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 20),
+            child: Center(
+              child: CircularProgressIndicator(
+                semanticsLabel: strings.searchResults,
+              ),
+            ),
+          )
+        else if (failed)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Column(
+              children: [
+                Text(strings.catalogLoadFailed, textAlign: TextAlign.center),
+                TextButton(
+                  onPressed: _request,
+                  child: Text(strings.catalogRetry),
+                ),
+              ],
+            ),
+          )
+        else if (matches.isEmpty && footer == null)
           Semantics(
             liveRegion: true,
             child: Text(
@@ -740,7 +884,10 @@ class SearchPage extends StatelessWidget {
                     for (final story in matches)
                       SizedBox(
                         width: twoColumns ? (width - spacing) / 2 : width,
-                        child: StoryTile(story, onTap: () => onStory(story)),
+                        child: StoryTile(
+                          story,
+                          onTap: () => widget.onStory(story),
+                        ),
                       ),
                   ],
                 ),
@@ -748,6 +895,30 @@ class SearchPage extends StatelessWidget {
             },
           ),
         ?footer,
+      ],
+    );
+    if (!inPlayback) return results;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(19, 8, 19, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: Text(strings.playerBrowse, style: heading(21)),
+                ),
+              ),
+              RoundButton(
+                Icons.close_rounded,
+                strings.playerClose,
+                widget.onBack,
+              ),
+            ],
+          ),
+        ),
+        Expanded(child: results),
       ],
     );
   }

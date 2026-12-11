@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' show SemanticsRole;
 
 import 'package:flutter/foundation.dart';
 // Keep using the SDK export for compatibility with Flutter 3.35–3.50.
@@ -123,24 +125,8 @@ class TimerActionPresenter {
         context: context,
         routeSettings: const RouteSettings(name: timerDialogRoute),
         barrierDismissible: false,
-        builder: (context) {
-          final strings = AppLocalizations.of(context);
-          return AlertDialog(
-            scrollable: true,
-            icon: Icon(Icons.redeem_rounded, color: Palette(context).accent),
-            title: Text(packet.title ?? strings.navigationRewards),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: Text(packet.cancel ?? strings.playerCancelReward),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: Text(packet.claim ?? strings.playerClaimReward),
-              ),
-            ],
-          );
-        },
+        barrierColor: const Color(0x990a1320),
+        builder: (context) => _RedPacketPrompt(packet),
       );
       if (watch == null || !context.mounted || !isCurrent()) return;
       if (watch) {
@@ -159,8 +145,141 @@ class TimerActionPresenter {
     await showDialog<void>(
       context: context,
       routeSettings: const RouteSettings(name: timerDialogRoute),
+      useSafeArea: false,
       barrierDismissible: false,
+      barrierColor: const Color(0x660a1320),
       builder: (context) => _RewardResult(reward),
+    );
+  }
+}
+
+class _RedPacketPrompt extends StatelessWidget {
+  const _RedPacketPrompt(this.packet);
+
+  final RedPacket packet;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context);
+    final palette = Palette(context);
+    return Dialog(
+      semanticsRole: SemanticsRole.alertDialog,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
+      constraints: const BoxConstraints(maxWidth: 336),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+      backgroundColor: palette.surface,
+      surfaceTintColor: Colors.transparent,
+      clipBehavior: Clip.antiAlias,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DecoratedBox(
+              decoration: const BoxDecoration(gradient: rewardsGradient),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  PositionedDirectional(
+                    top: -78,
+                    end: -48,
+                    child: Container(
+                      width: 232,
+                      height: 232,
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: lime.withValues(alpha: .18)),
+                      ),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: lime.withValues(alpha: .12),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 24, 20, 26),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 12,
+                      children: [
+                        const DecoratedBox(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: lime,
+                          ),
+                          child: SizedBox.square(
+                            dimension: 54,
+                            child: Icon(
+                              Icons.redeem_rounded,
+                              size: 28,
+                              color: ink,
+                            ),
+                          ),
+                        ),
+                        Semantics(
+                          namesRoute: true,
+                          header: true,
+                          child: Text(
+                            packet.title ?? strings.navigationRewards,
+                            textAlign: TextAlign.center,
+                            style: heading(40).copyWith(color: Colors.white),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 4,
+                children: [
+                  FilledButton(
+                    onPressed: () => Navigator.of(context).pop(true),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 48),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      backgroundColor: lime,
+                      foregroundColor: ink,
+                      textStyle: Theme.of(context).textTheme.labelLarge
+                          ?.copyWith(fontSize: 15, fontWeight: FontWeight.w800),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(13),
+                      ),
+                    ),
+                    child: Text(
+                      packet.claim ?? strings.playerClaimReward,
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      foregroundColor: palette.muted,
+                    ),
+                    child: Text(
+                      packet.cancel ?? strings.playerCancelReward,
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -194,8 +313,78 @@ class _RewardResultState extends State<_RewardResult> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    icon: Icon(Icons.check_circle_outline, color: Palette(context).accent),
-    title: Text(widget.reward, textAlign: TextAlign.center),
-  );
+  Widget build(BuildContext context) {
+    final safe = MediaQuery.viewPaddingOf(context);
+    return Dialog(
+      semanticsRole: SemanticsRole.alertDialog,
+      alignment: Alignment.center,
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: math.max(24, math.max(safe.left, safe.right)),
+        vertical: math.max(18, math.max(safe.top, safe.bottom)),
+      ),
+      constraints: const BoxConstraints(maxWidth: 304),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      backgroundColor: night,
+      surfaceTintColor: Colors.transparent,
+      clipBehavior: Clip.antiAlias,
+      child: SingleChildScrollView(
+        child: DecoratedBox(
+          decoration: const BoxDecoration(gradient: rewardsGradient),
+          child: Stack(
+            children: [
+              PositionedDirectional(
+                end: -46,
+                bottom: -67,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: lime.withValues(alpha: .18)),
+                  ),
+                  child: const SizedBox.square(dimension: 156),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 22,
+                ),
+                child: Center(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 14,
+                    children: [
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: lime,
+                          shape: BoxShape.circle,
+                        ),
+                        child: SizedBox.square(
+                          dimension: 46,
+                          child: Icon(
+                            Icons.check_rounded,
+                            size: 26,
+                            color: ink,
+                          ),
+                        ),
+                      ),
+                      Flexible(
+                        child: Semantics(
+                          namesRoute: true,
+                          child: Text(
+                            widget.reward,
+                            textAlign: TextAlign.center,
+                            style: heading(29).copyWith(color: Colors.white),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

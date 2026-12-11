@@ -62,6 +62,7 @@ class NdpClient {
     String path,
     Map<String, String> query, {
     AppLanguage? language,
+    bool preserveQueryEncoding = false,
   }) async {
     if (!path.startsWith('/') || path.startsWith('//')) {
       throw ArgumentError.value(path, 'path', 'Use an absolute API path.');
@@ -72,8 +73,11 @@ class NdpClient {
     final cipher = _NdpCipher(uuid, iv);
     final metadata = jsonEncode(_metadata(uuid, requestLanguage));
     final original = Uri.https(_host, path, query.isEmpty ? null : query);
+    final requestQuery = preserveQueryEncoding
+        ? original.query
+        : Uri.decodeQueryComponent(original.query);
     final route = original.hasQuery
-        ? '${original.path}?${Uri.decodeQueryComponent(original.query)}'
+        ? '${original.path}?$requestQuery'
         : original.path;
     final uri = ndpEnabled
         ? Uri.parse('https://$_host/${cipher.encodeForUrl(route)}')
@@ -249,7 +253,9 @@ class NdpClient {
       'ver': _version,
       'os': Platform.operatingSystem,
       'os-ver': osVersion ?? '',
-      'channel': kDebugMode ? 'dev' : (Platform.isIOS ? 'apple' : 'google'),
+      'channel': kDebugMode
+          ? const String.fromEnvironment('SHORTFLICK_API_CHANNEL', defaultValue: 'dev')
+          : (Platform.isIOS ? 'apple' : 'google'),
       'language': language.code,
       'sub': region?.toLowerCase() ?? '',
     };

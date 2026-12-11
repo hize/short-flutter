@@ -23,6 +23,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get rewardsBalance => 'Balance';
 
   @override
+  String get rewardsTasks => 'Earn Rewards';
+
+  @override
+  String get rewardsTasksEmpty => 'No tasks available right now.';
+
+  @override
+  String get rewardsTasksLoadFailed => 'Couldn’t load rewards.';
+
+  @override
   String get navigationProfile => 'Profile';
 
   @override
@@ -185,6 +194,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get playerNext => 'Next';
+
+  @override
+  String get playerBrowse => 'Browse';
 
   @override
   String get playerAllEpisodes => 'All episodes';

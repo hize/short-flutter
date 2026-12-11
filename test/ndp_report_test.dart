@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pointycastle/export.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:storyframe/app_language.dart';
+import 'package:storyframe/catalog.dart';
 import 'package:storyframe/episode_api.dart';
 import 'package:storyframe/ndp.dart';
 import 'package:storyframe/startup_configuration.dart';
@@ -14,6 +15,7 @@ import 'package:storyframe/story.dart';
 import 'package:storyframe/timer_actions_api.dart';
 
 const _uuid = '3D9F7345-ADD7-4690-8C5B-6556ADF159EA';
+const _expectedChannel = String.fromEnvironment('SHORTFLICK_API_CHANNEL', defaultValue: 'dev');
 const _events = [
   {
     'event': 'enterFore',
@@ -47,6 +49,29 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({'ndp_installation_id': _uuid});
     preferences = await SharedPreferences.getInstance();
+  });
+
+  test('drama search sends one keyword and keeps the server order', () async {
+    const keyword = 'C++ & aşk?';
+    final client = _ReportClient(
+      _jsonReply([
+        {'id': 'second', 'title': 'Second', 'totalOfEpisodes': 12},
+        {'id': 'first', 'title': 'First', 'totalOfEpisodes': '8'},
+        {'id': 'second', 'title': 'Duplicate', 'totalOfEpisodes': 12},
+      ]),
+    );
+    final catalog = CatalogClient(NdpClient(preferences));
+    final stories = await HttpOverrides.runZoned(
+      () => catalog.search('  $keyword  '),
+      createHttpClient: (_) => client,
+    );
+    final uri = _decodedRoute(client);
+    expect(uri.path, '/overseas/dramas/search/public');
+    expect(uri.queryParameters, {'keyword': keyword});
+    expect(client.getCount, 1);
+    expect(client.postCount, 0);
+    expect(jsonDecode(client.request.headers.values['x-mygold-trace']!)['channel'], _expectedChannel);
+    expect(stories.map((story) => story.id), ['second', 'first']);
   });
 
   test('timer actions use the tasks and red-packet API contracts', () async {
@@ -255,7 +280,7 @@ void main() {
     expect(client.uri.host, 'api.shortplaylets.com');
     expect(client.uri.hasQuery, isFalse);
     expect(headers['ndp'], ndpEnabled ? '1' : isNull);
-    expect(jsonDecode(headers['x-mygold-trace']!)['channel'], 'dev');
+    expect(jsonDecode(headers['x-mygold-trace']!)['channel'], _expectedChannel);
     expect(
       ndpEnabled
           ? _decrypt(client.uri.pathSegments.single, headers['x-vi-session']!)
@@ -333,7 +358,7 @@ void main() {
       expect(trace['uuid2'], _uuid);
       expect(trace['pkg'], 'com.shortflick.playlets');
       expect(trace['ver'], '1.0.0.261204');
-      expect(trace['channel'], 'dev');
+      expect(trace['channel'], _expectedChannel);
       expect(trace['language'], 'pt');
       expect(trace['sub'], 'br');
       final cookie = headers['cookie']!;
@@ -451,9 +476,7 @@ String _decrypt(String text, String iv) => utf8.decode(
   _crypt(base64.decode(base64.normalize(text)), iv, encrypt: false),
 );
 
-_ReportRequest _jsonReply(Map<String, Object?> reply) => _ReportRequest((
-  headers,
-) {
+_ReportRequest _jsonReply(Object reply) => _ReportRequest((headers) {
   final json = jsonEncode(reply);
   return _ReportResponse(
     200,

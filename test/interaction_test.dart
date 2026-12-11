@@ -14,6 +14,7 @@ import 'package:storyframe/catalog.dart';
 import 'package:storyframe/design.dart';
 import 'package:storyframe/discover.dart';
 import 'package:storyframe/episode_api.dart';
+import 'package:storyframe/episode_video.dart';
 import 'package:storyframe/l10n/app_localizations.dart';
 import 'package:storyframe/legal_web_page.dart';
 import 'package:storyframe/library.dart';
@@ -22,9 +23,11 @@ import 'package:storyframe/player.dart';
 import 'package:storyframe/profile.dart';
 import 'package:storyframe/reporting.dart';
 import 'package:storyframe/rewarded_ads.dart';
+import 'package:storyframe/rewards_page.dart';
 import 'package:storyframe/startup_configuration.dart';
 import 'package:storyframe/story.dart';
 import 'package:storyframe/timer_actions_api.dart';
+import 'package:video_player/video_player.dart';
 // ignore: depend_on_referenced_packages
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
@@ -61,6 +64,7 @@ void main() {
     Future<CatalogPage> Function(int)? home,
     Future<CatalogPage> Function(int)? feed,
     EpisodeUrlLoader? playback,
+    Future<List<Story>> Function(String keyword)? search,
     AppReporting? reporting,
     TimerActionsApi? timerApi,
     Future<StartupConfiguration>? startupConfiguration,
@@ -68,6 +72,7 @@ void main() {
     library: library,
     loadHome: home ?? (_) async => page(stories, cardItems: [stories.first]),
     loadFeed: feed ?? (_) async => page(stories),
+    searchStories: search,
     showRewardedAd: () => showAd(),
     episodeApi: episodeApi,
     timerActionsApi: timerApi,
@@ -130,6 +135,195 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets('detail keeps playing while browsing and paging search stories', (
+    tester,
+  ) async {
+    final previous = VideoPlayerPlatform.instance;
+    final videos = _TestVideos();
+    VideoPlayerPlatform.instance = videos;
+    addTearDown(() => VideoPlayerPlatform.instance = previous);
+    const featured = Story('featured', 'First feature', 'Drama', 3, '');
+    const regular = Story('regular', 'Regular series', 'Drama', 3, '');
+    const later = Story('later', 'Newly loaded series', 'Comedy', 3, '');
+    final offsets = <int>[];
+    final searches = <String>[];
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewPadding);
+    await tester.pumpWidget(
+      app(
+        library,
+        home: (offset) async {
+          offsets.add(offset);
+          return offset == 0
+              ? page([regular], cardItems: [featured], hasMore: true)
+              : page([later], offset: offset);
+        },
+        playback: (_, _) async => Uri.https('media.example.test', '/video.mp4'),
+        search: (keyword) async {
+          searches.add(keyword);
+          return [later];
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tap(tester, startWatching());
+    final player = find.byType(VideoPlayer);
+    final original = tester.widget<VideoPlayer>(player).controller;
+    await tap(tester, find.text('Browse'));
+    expect(find.text(featured.title), findsOneWidget);
+    expect(find.text(regular.title), findsOneWidget);
+    expect(tester.widget<TextField>(find.byType(TextField)).autofocus, isFalse);
+    expect(tester.widget<VideoPlayer>(player).controller, same(original));
+    expect(original.value.isPlaying, isTrue);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchPage), findsNothing);
+    expect(tester.widget<VideoPlayer>(player).controller, same(original));
+    expect(original.value.isPlaying, isTrue);
+
+    await tap(tester, find.text('Browse'));
+    final browser = find.byType(SearchPage);
+    final results = find.descendant(
+      of: browser,
+      matching: find.byType(ListView),
+    );
+    final loadMore = find.text('Search more stories');
+    await tester.scrollUntilVisible(
+      loadMore,
+      120,
+      scrollable: find
+          .descendant(of: results, matching: find.byType(Scrollable))
+          .first,
+    );
+    await tap(tester, loadMore);
+    expect(offsets, [0, 1]);
+    await tester.drag(results, const Offset(0, 600));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'newly');
+    await tester.pumpAndSettle();
+    expect(searches, ['newly']);
+    expect(find.text(regular.title), findsNothing);
+    expect(tester.widget<VideoPlayer>(player).controller, same(original));
+    expect(original.value.isPlaying, isTrue);
+
+    final videoViewport = find.ancestor(
+      of: player,
+      matching: find.byType(FittedBox),
+    );
+    expect(tester.widget<FittedBox>(videoViewport).fit, BoxFit.contain);
+    for (final (size, insets) in [
+      (const Size(678, 466), const FakeViewPadding(right: 102, bottom: 25)),
+      (const Size(951, 669), const FakeViewPadding(left: 102, bottom: 25)),
+    ]) {
+      tester.view.physicalSize = size;
+      tester.view.padding = insets;
+      tester.view.viewPadding = insets;
+      await tester.pumpAndSettle();
+
+      final safeRight = size.width - insets.right;
+      final divider = (insets.left + safeRight) / 2;
+      final safeBottom = size.height - insets.bottom;
+      expect(tester.widget<FittedBox>(videoViewport).fit, BoxFit.cover);
+      expect(
+        tester.getRect(videoViewport),
+        Rect.fromLTRB(insets.left, 0, divider, safeBottom),
+      );
+      expect(
+        tester.getRect(find.byType(SearchPage)),
+        Rect.fromLTRB(divider, 0, safeRight, safeBottom),
+      );
+      expect(tester.widget<VideoPlayer>(player).controller, same(original));
+      expect(original.value.isPlaying, isTrue);
+    }
+    await tap(tester, find.text(later.title));
+    expect(find.byType(SearchPage), findsNothing);
+    expect(library.mostRecent?.id, later.id);
+    expect(episodeApi.checks, [(featured.id, 1), (later.id, 1)]);
+    expect(videos.played, [0, 1]);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('search uses the latest server results and retries errors', (
+    tester,
+  ) async {
+    const match = Story('remote', 'Server ranked result', 'Drama', 3, '');
+    const stale = Story('stale', 'Outdated result', 'Drama', 3, '');
+    final requests = <(String, Completer<List<Story>>)>[];
+    await start(
+      tester,
+      application: app(
+        library,
+        search: (keyword) {
+          final response = Completer<List<Story>>();
+          requests.add((keyword, response));
+          return response.future;
+        },
+      ),
+    );
+    await tap(tester, find.byTooltip('Search'));
+    expect(requests, isEmpty);
+    final input = find.byType(TextField);
+
+    await tester.enterText(input, 'first');
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(requests, isEmpty);
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(requests.single.$1, 'first');
+
+    await tester.enterText(input, '  second  ');
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(requests.last.$1, 'second');
+    expect(
+      tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus,
+      isTrue,
+    );
+    requests.last.$2.complete([match]);
+    await tester.pumpAndSettle();
+    requests.first.$2.complete([stale]);
+    await tester.pumpAndSettle();
+    expect(find.text(match.title), findsOneWidget);
+    expect(find.text(stale.title), findsNothing);
+
+    await tester.enterText(input, 'third');
+    await tester.pump(const Duration(milliseconds: 350));
+    requests.last.$2.completeError(const FormatException('Bad response'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    expect(requests.map((request) => request.$1), [
+      'first',
+      'second',
+      'third',
+      'third',
+    ]);
+    requests.last.$2.complete([]);
+    await tester.pumpAndSettle();
+    expect(find.text('No stories found. Try another search.'), findsOneWidget);
+
+    await tester.enterText(input, stories.first.title);
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(requests.last.$1, stories.first.title);
+    requests.last.$2.complete([]);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(StoryTile),
+        matching: find.text(stories.first.title),
+      ),
+      findsOneWidget,
+    );
+
+    await tap(tester, find.byTooltip('Clear search'));
+    expect(find.text('Explore'), findsOneWidget);
+    expect(requests, hasLength(5));
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('swiping to an ad-gated episode waits for successful unlock', (
     tester,
@@ -212,7 +406,13 @@ void main() {
         ),
       ),
     );
+    final homeTitleOrigin = tester.getTopLeft(find.byType(Wordmark));
     await tap(tester, find.text('Rewards'));
+    final rewardsTitle = find.descendant(
+      of: find.byType(PageHeader),
+      matching: find.text('Rewards'),
+    );
+    expect(tester.getTopLeft(rewardsTitle), homeTitleOrigin);
     expect(timer.scenes, ['drama_home', 'task']);
     expect(timer.taskLoads, 1);
     expect(find.text('25.50'), findsOneWidget);
@@ -240,6 +440,151 @@ void main() {
     await tap(tester, find.text('Go'));
     expect(find.text('25.50'), findsNothing);
     expect(timer.scenes.last, 'drama_home');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Rewards fits large balances and wraps at a readable size', (
+    tester,
+  ) async {
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var balanceTaps = 0;
+
+    Future<Finder> showBalance(
+      String amount,
+      double width,
+      double scale,
+    ) async {
+      await tester.binding.setSurfaceSize(Size(width, 844));
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: RewardsPage(
+              key: ValueKey(amount),
+              load: () async => RewardsTasks(amount, const []),
+              onBalance: () async => balanceTaps++,
+              onTask: (_) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final label = find.text(amount);
+      expect(
+        tester.renderObject<RenderParagraph>(label).didExceedMaxLines,
+        isFalse,
+      );
+      final arrow = find.byIcon(Icons.arrow_forward_rounded);
+      expect(tester.getRect(label).right, lessThan(tester.getRect(arrow).left));
+      expect(tester.takeException(), isNull);
+      return label;
+    }
+
+    final regular = await showBalance('25.50', 390, 1);
+    expect(tester.getRect(regular).width, tester.getSize(regular).width);
+
+    final large = await showBalance(r'R$ 1.234.567', 430, 1);
+    expect(tester.getRect(large).width, lessThan(tester.getSize(large).width));
+
+    final veryLarge = await showBalance(
+      '₺123456789012345678901234567,89',
+      320,
+      2,
+    );
+    expect(tester.getSize(veryLarge).height, greaterThan(60));
+    await tap(tester, veryLarge);
+    expect(balanceTaps, 1);
+  });
+
+  testWidgets('the startup reward is usable on a narrow dark screen', (
+    tester,
+  ) async {
+    library.dark = true;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final timer = _TestTimerApi();
+    timer.info['drama_home'] = const TimerPageInfo(
+      autoAction: TimerAction(TimerActionKind.redPacket, 'startup-packet'),
+    );
+    await start(
+      tester,
+      application: app(library, timerApi: timer, home: (_) async => page([])),
+    );
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewPadding);
+    const narrowInsets = FakeViewPadding(top: 34, right: 38, bottom: 14);
+    tester.view.padding = narrowInsets;
+    tester.view.viewPadding = narrowInsets;
+    await tester.binding.setSurfaceSize(const Size(320, 540));
+    await tester.pumpAndSettle();
+
+    final dialog = find.byType(Dialog);
+    final scroll = find.descendant(
+      of: dialog,
+      matching: find.byType(SingleChildScrollView),
+    );
+    final claim = find.text('Claim');
+    expect(find.text('Reward amount'), findsOneWidget);
+    expect(
+      tester.widget<Dialog>(dialog).backgroundColor,
+      Palette.forBrightness(Brightness.dark).surface,
+    );
+    expect(timer.packetOpens, isEmpty);
+    for (
+      var attempt = 0;
+      attempt < 4 && claim.hitTestable().evaluate().isEmpty;
+      attempt++
+    ) {
+      await tester.drag(scroll, const Offset(0, -180));
+      await tester.pumpAndSettle();
+    }
+    expect(claim.hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tap(tester, claim);
+    expect(timer.packetOpens.single.$1, 'startup-packet');
+    expect(timer.packetOpens.single.$2, {'adunit_id': 'test-placement'});
+    final result = find.text('1.25 claimed');
+    expect(result, findsOneWidget);
+    expect(
+      find.descendant(of: dialog, matching: find.byIcon(Icons.check_rounded)),
+      findsOneWidget,
+    );
+    expect(
+      tester.renderObject<RenderParagraph>(result).didExceedMaxLines,
+      isFalse,
+    );
+    expect(tester.takeException(), isNull);
+    final resultCard = find.ancestor(
+      of: result,
+      matching: find.byType(SingleChildScrollView),
+    );
+    final content = find.ancestor(of: result, matching: find.byType(Row));
+    expect(tester.getCenter(resultCard), const Offset(160, 270));
+    expect(tester.getCenter(content), const Offset(160, 270));
+
+    const duoInsets = FakeViewPadding(right: 102, bottom: 28);
+    tester.view.padding = duoInsets;
+    tester.view.viewPadding = duoInsets;
+    await tester.binding.setSurfaceSize(const Size(466, 678));
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(resultCard), const Offset(233, 339));
+    expect(tester.getCenter(content), const Offset(233, 339));
+    expect(tester.getRect(resultCard).right, lessThanOrEqualTo(364));
+
+    await tester.pump(const Duration(milliseconds: 800));
+    expect(result, findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(result, findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -1391,6 +1736,36 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('slow video startup does not discard a valid playback link', (
+    tester,
+  ) async {
+    final previous = VideoPlayerPlatform.instance;
+    final videos = _TestVideos(autoInitialize: false);
+    VideoPlayerPlatform.instance = videos;
+    addTearDown(() => VideoPlayerPlatform.instance = previous);
+    final video = EpisodeVideo(onCompleted: () {});
+    var requests = 0;
+
+    try {
+      final loading = video.load(() async {
+        requests++;
+        return Uri.https('media.example.test', '/video.mp4');
+      });
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 22));
+      expect(requests, 1);
+      expect(video.status, EpisodeVideoStatus.loading);
+      videos.initializeVideo(0);
+      await tester.pump();
+      await loading;
+      expect(video.status, EpisodeVideoStatus.ready);
+      expect(videos.played, [0]);
+    } finally {
+      video.dispose();
+      await tester.pump();
+    }
+  });
+
   testWidgets('fetches a fresh playback link after a media connection drops', (
     tester,
   ) async {
@@ -1445,18 +1820,63 @@ void main() {
     expect(episodeApi.completions, [
       (id: 'demo:0', episode: 1, fromFeed: false),
     ]);
-    expect(find.text('EPISODE 01'), findsOneWidget);
-
+    expect(find.text('EPISODE 02'), findsOneWidget);
+    expect(episodeApi.checks, [('demo:0', 1), ('demo:0', 2)]);
+    expect(videos.played, [0, 1]);
     await tap(tester, find.bySemanticsLabel('Back'));
     await tap(tester, find.text('Recommend'));
-    videos.finish(1);
-    videos.finish(1);
+    videos.finish(2);
+    videos.finish(2);
     await tester.pumpAndSettle();
     expect(episodeApi.completions, [
       (id: 'demo:0', episode: 1, fromFeed: false),
-      (id: 'demo:0', episode: 1, fromFeed: true),
+      (id: 'demo:0', episode: 2, fromFeed: true),
     ]);
     expect(find.text(stories[1].title), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('detail autoplays through the final episode while browsing', (
+    tester,
+  ) async {
+    final previous = VideoPlayerPlatform.instance;
+    final videos = _TestVideos();
+    VideoPlayerPlatform.instance = videos;
+    addTearDown(() => VideoPlayerPlatform.instance = previous);
+    const twoPart = Story('two-part', 'Two part series', 'Drama', 2, '');
+    episodeApi.decisionEpisode = 2;
+    await start(
+      tester,
+      application: app(
+        library,
+        home: (_) async => page([stories[1]], cardItems: [twoPart]),
+        playback: (_, _) async => Uri.https('example.com', '/video.mp4'),
+      ),
+    );
+
+    await tap(tester, startWatching());
+    await tap(tester, find.text('Browse'));
+    videos.finish(0);
+    await tester.pumpAndSettle();
+    expect(find.text('Unlock episode 02'), findsOneWidget);
+    expect(library.episodeFor(twoPart.id), 1);
+    expect(videos.played, [0]);
+
+    await tap(tester, find.text('Watch ad to unlock'));
+    expect(find.byType(SearchPage), findsOneWidget);
+    expect(library.episodeFor(twoPart.id), 2);
+    expect(videos.played, [0, 1]);
+
+    videos.finish(1);
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchPage), findsOneWidget);
+    expect(library.mostRecent?.id, twoPart.id);
+    expect(episodeApi.checks, [(twoPart.id, 1), (twoPart.id, 2)]);
+    expect(episodeApi.completions, [
+      (id: twoPart.id, episode: 1, fromFeed: false),
+      (id: twoPart.id, episode: 2, fromFeed: false),
+    ]);
+    expect(videos.played, [0, 1]);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -1972,9 +2392,10 @@ class _TestTimerApi extends Fake implements TimerActionsApi {
 }
 
 class _TestVideos extends VideoPlayerPlatform {
-  _TestVideos({this.firstError});
+  _TestVideos({this.firstError, this.autoInitialize = true});
 
   final PlatformException? firstError;
+  final bool autoInitialize;
   final _events = <StreamController<VideoEvent>>[];
   final played = <int>[];
 
@@ -1982,22 +2403,27 @@ class _TestVideos extends VideoPlayerPlatform {
     _events[id].add(VideoEvent(eventType: VideoEventType.completed));
   }
 
+  void initializeVideo(int id) {
+    _events[id].add(
+      VideoEvent(
+        eventType: VideoEventType.initialized,
+        duration: const Duration(seconds: 10),
+        size: const Size(720, 1280),
+      ),
+    );
+  }
+
   @override
   Future<int?> createWithOptions(VideoCreationOptions options) async {
+    final id = _events.length;
     final events = StreamController<VideoEvent>();
-    if (_events.isEmpty && firstError != null) {
-      events.addError(firstError!);
-    } else {
-      events.add(
-        VideoEvent(
-          eventType: VideoEventType.initialized,
-          duration: const Duration(seconds: 10),
-          size: const Size(720, 1280),
-        ),
-      );
-    }
     _events.add(events);
-    return _events.length - 1;
+    if (id == 0 && firstError != null) {
+      events.addError(firstError!);
+    } else if (autoInitialize) {
+      initializeVideo(id);
+    }
+    return id;
   }
 
   @override

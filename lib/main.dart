@@ -53,6 +53,7 @@ Future<void> main() async {
       library: library,
       loadHome: (offset) => catalog.home(offset: offset),
       loadFeed: (offset) => catalog.feed(offset: offset),
+      searchStories: catalog.search,
       showRewardedAd: ads.show,
       episodeApi: EpisodeApi(ndp),
       timerActionsApi: TimerActionsApi(ndp),
@@ -69,6 +70,7 @@ class Storyframe extends StatefulWidget {
     required this.library,
     required this.loadHome,
     required this.loadFeed,
+    this.searchStories,
     required this.showRewardedAd,
     required this.episodeApi,
     this.timerActionsApi,
@@ -80,6 +82,7 @@ class Storyframe extends StatefulWidget {
   final Library library;
   final Future<CatalogPage> Function(int offset) loadHome;
   final Future<CatalogPage> Function(int offset) loadFeed;
+  final Future<List<Story>> Function(String keyword)? searchStories;
   final ShowRewardedAd showRewardedAd;
   final EpisodeApi episodeApi;
   final TimerActionsApi? timerActionsApi;
@@ -166,6 +169,7 @@ class _StoryframeState extends State<Storyframe> {
         language: widget.library.language,
         loadHome: widget.loadHome,
         loadFeed: widget.loadFeed,
+        searchStories: widget.searchStories,
         showRewardedAd: widget.showRewardedAd,
         episodeApi: widget.episodeApi,
         timerActions: _timerActions,
@@ -341,6 +345,7 @@ class _Shell extends StatefulWidget {
     required this.language,
     required this.loadHome,
     required this.loadFeed,
+    this.searchStories,
     required this.showRewardedAd,
     required this.episodeApi,
     this.timerActions,
@@ -352,6 +357,7 @@ class _Shell extends StatefulWidget {
   final AppLanguage language;
   final Future<CatalogPage> Function(int offset) loadHome;
   final Future<CatalogPage> Function(int offset) loadFeed;
+  final Future<List<Story>> Function(String keyword)? searchStories;
   final ShowRewardedAd showRewardedAd;
   final EpisodeApi episodeApi;
   final TimerActionPresenter? timerActions;
@@ -370,6 +376,7 @@ class _ShellState extends State<_Shell> {
   ProfilePage? _profilePage;
   bool _searching = false;
   final _query = TextEditingController();
+  final _homeRevision = ValueNotifier(0);
   late var _home = _CatalogSection(widget.loadHome);
   late var _feed = _CatalogSection(widget.loadFeed);
   int _feedIndex = 0;
@@ -415,15 +422,25 @@ class _ShellState extends State<_Shell> {
   @override
   void dispose() {
     _query.dispose();
+    _homeRevision.dispose();
     super.dispose();
   }
 
   bool _isCurrent(_CatalogSection section) =>
       mounted && (section == _home || section == _feed);
 
+  void _updateCatalog(_CatalogSection section, VoidCallback update) {
+    setState(update);
+    if (section == _home) {
+      scheduleMicrotask(() {
+        if (_isCurrent(section)) _homeRevision.value++;
+      });
+    }
+  }
+
   Future<void> _load(_CatalogSection section) async {
     if (!_isCurrent(section) || section.loading) return;
-    setState(() {
+    _updateCatalog(section, () {
       section.loading = true;
       section.failed = false;
     });
@@ -432,7 +449,7 @@ class _ShellState extends State<_Shell> {
       if (!_isCurrent(section)) return;
       final firstPage = section.stories.isEmpty;
       final existing = section.stories.map((story) => story.id).toSet();
-      setState(() {
+      _updateCatalog(section, () {
         if (section == _home && section.offset == 0) {
           section.cardItems = page.cardItems;
         }
@@ -452,7 +469,7 @@ class _ShellState extends State<_Shell> {
       }
     } on Exception {
       if (!_isCurrent(section)) return;
-      setState(() {
+      _updateCatalog(section, () {
         section.failed = true;
         section.loading = false;
       });
@@ -582,6 +599,15 @@ class _ShellState extends State<_Shell> {
           episodeApi: widget.episodeApi,
           loadPlaybackUrl: widget.loadPlaybackUrl,
           findNext: (current) => _nextStory(fromFeed ? _feed : _home, current),
+          buildBrowser: (query, onStory, onClose) => ListenableBuilder(
+            listenable: _homeRevision,
+            builder: (context, _) => _buildSearch(
+              query: query,
+              onStory: onStory,
+              onClose: onClose,
+              inPlayback: true,
+            ),
+          ),
           onChanged: fromFeed ? _showFeedStory : null,
           onBack: navigator.pop,
         ),
@@ -593,6 +619,24 @@ class _ShellState extends State<_Shell> {
       }),
     );
   }
+
+  Widget _buildSearch({
+    required TextEditingController query,
+    required ValueChanged<Story> onStory,
+    required VoidCallback onClose,
+    bool inPlayback = false,
+  }) => SearchPage(
+    catalog: _home.storiesWithCards,
+    query: query,
+    searchStories: widget.searchStories,
+    onStory: onStory,
+    onBack: onClose,
+    footer: _catalogFooter(
+      _home,
+      moreLabel: AppLocalizations.of(context).catalogSearchMore,
+    ),
+    inPlayback: inPlayback,
+  );
 
   Widget? _catalogFooter(_CatalogSection section, {String? moreLabel}) {
     if (section.loading) {
@@ -673,13 +717,10 @@ class _ShellState extends State<_Shell> {
         reporting: widget.reportingNavigation?.reporting,
       );
     } else if (_searching) {
-      body = SearchPage(
-        catalog: _home.storiesWithCards,
+      body = _buildSearch(
         query: _query,
-        onSearch: (_) => setState(() {}),
         onStory: _openPlayer,
-        onBack: _closePage,
-        footer: _catalogFooter(_home, moreLabel: strings.catalogSearchMore),
+        onClose: _closePage,
       );
     } else if (_tab == AppTab.rewards) {
       final actions = widget.timerActions;
@@ -937,6 +978,7 @@ class _DetailPlayback extends StatefulWidget {
     required this.episodeApi,
     this.loadPlaybackUrl,
     required this.findNext,
+    required this.buildBrowser,
     required this.onBack,
     this.onChanged,
   });
@@ -947,6 +989,12 @@ class _DetailPlayback extends StatefulWidget {
   final EpisodeApi episodeApi;
   final EpisodeUrlLoader? loadPlaybackUrl;
   final Future<Story?> Function(Story) findNext;
+  final Widget Function(
+    TextEditingController query,
+    ValueChanged<Story> onStory,
+    VoidCallback onClose,
+  )
+  buildBrowser;
   final VoidCallback onBack;
   final ValueChanged<Story>? onChanged;
 
@@ -956,7 +1004,31 @@ class _DetailPlayback extends StatefulWidget {
 
 class _DetailPlaybackState extends State<_DetailPlayback> {
   late Story _story = widget.initialStory;
+  final _browseQuery = TextEditingController();
+  bool _browsing = false;
   bool _advancing = false;
+
+  @override
+  void dispose() {
+    _browseQuery.dispose();
+    super.dispose();
+  }
+
+  void _closeBrowser() {
+    FocusScope.of(context).unfocus();
+    setState(() => _browsing = false);
+  }
+
+  void _changeStory(Story story) {
+    setState(() => _story = story);
+    widget.onChanged?.call(story);
+    widget.library.open(story);
+  }
+
+  void _pickStory(Story story) {
+    _closeBrowser();
+    if (story.id != _story.id) _changeStory(story);
+  }
 
   Future<void> _next() async {
     if (_advancing) return;
@@ -967,34 +1039,81 @@ class _DetailPlaybackState extends State<_DetailPlayback> {
       final next = await widget.findNext(story);
       if (!mounted ||
           next == null ||
+          _story.id != story.id ||
+          _browsing ||
           widget.library.episodeFor(story.id) != episode ||
           ModalRoute.of(context)?.isCurrent != true) {
         return;
       }
-      setState(() => _story = next);
-      widget.onChanged?.call(next);
-      widget.library.open(next);
+      _changeStory(next);
     } finally {
       _advancing = false;
     }
   }
 
   @override
-  Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
-    value: SystemUiOverlayStyle.light,
-    child: Scaffold(
-      backgroundColor: night,
-      body: _Playback(
-        library: widget.library,
-        story: _story,
-        showRewardedAd: widget.showRewardedAd,
-        episodeApi: widget.episodeApi,
-        loadPlaybackUrl: widget.loadPlaybackUrl,
-        onNext: _next,
-        onBack: widget.onBack,
+  Widget build(BuildContext context) {
+    final sideBySide =
+        _browsing && MediaQuery.orientationOf(context) == Orientation.landscape;
+    return PopScope<void>(
+      canPop: !_browsing,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _browsing) _closeBrowser();
+      },
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: Scaffold(
+          backgroundColor: night,
+          body: SafeArea(
+            left: sideBySide,
+            top: sideBySide,
+            right: sideBySide,
+            bottom: sideBySide,
+            child: Flex(
+              direction: sideBySide ? Axis.horizontal : Axis.vertical,
+              children: [
+                Expanded(
+                  flex: sideBySide ? 1 : 2,
+                  child: _Playback(
+                    library: widget.library,
+                    story: _story,
+                    showRewardedAd: widget.showRewardedAd,
+                    episodeApi: widget.episodeApi,
+                    loadPlaybackUrl: widget.loadPlaybackUrl,
+                    onNext: _next,
+                    onBack: widget.onBack,
+                    onBrowse: () => setState(() => _browsing = true),
+                    browsing: _browsing,
+                  ),
+                ),
+                if (_browsing)
+                  Expanded(
+                    flex: sideBySide ? 1 : 3,
+                    child: SafeArea(
+                      top: false,
+                      bottom: false,
+                      child: ColoredBox(
+                        color: Theme.of(context).scaffoldBackgroundColor,
+                        child: SafeArea(
+                          left: false,
+                          top: false,
+                          right: false,
+                          child: widget.buildBrowser(
+                            _browseQuery,
+                            _pickStory,
+                            _closeBrowser,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _Playback extends StatelessWidget {
@@ -1008,6 +1127,8 @@ class _Playback extends StatelessWidget {
     this.playbackActive = true,
     this.onBack,
     this.onOpenDetail,
+    this.onBrowse,
+    this.browsing = false,
   });
 
   final Library library;
@@ -1019,6 +1140,8 @@ class _Playback extends StatelessWidget {
   final VoidCallback onNext;
   final VoidCallback? onBack;
   final VoidCallback? onOpenDetail;
+  final VoidCallback? onBrowse;
+  final bool browsing;
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
@@ -1046,6 +1169,8 @@ class _Playback extends StatelessWidget {
       ),
       onTogglePlayback: () => library.togglePlayback(story),
       onBack: onBack,
+      onBrowse: onBrowse,
+      browsing: browsing,
     ),
   );
 }

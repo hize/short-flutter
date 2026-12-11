@@ -72,6 +72,19 @@ class CatalogClient {
   Future<CatalogPage> feed({int offset = 0}) =>
       _load('/overseas/dramas/feed/public', 'items', offset: offset, limit: 10);
 
+  Future<List<Story>> search(String keyword) async {
+    final query = keyword.trim();
+    if (query.isEmpty) return const [];
+
+    final response = await _client.getJson('/overseas/dramas/search/public', {
+      'keyword': query,
+    }, preserveQueryEncoding: true);
+    if (response is! List<Object?>) {
+      throw const FormatException('Invalid drama search response.');
+    }
+    return _stories(response, const {}, shuffle: false);
+  }
+
   Future<Uri> episodeUrl(Story story, int episode) async {
     RangeError.checkValueInInterval(episode, 1, story.episodes, 'episode');
     if (!_isDramaId(story.id)) {
@@ -156,14 +169,19 @@ class CatalogClient {
     );
   }
 
-  List<Story> _stories(List<Object?> rows, Map<String, String> categories) {
+  List<Story> _stories(
+    List<Object?> rows,
+    Map<String, String> categories, {
+    bool shuffle = true,
+  }) {
     final results = <String, Story>{};
     for (final row in rows.whereType<Map<Object?, Object?>>()) {
       final story = _story(row, categories);
       if (story != null) results.putIfAbsent(story.id, () => story);
     }
-    final shuffled = results.values.toList()..shuffle(_random);
-    return List.unmodifiable(shuffled);
+    final stories = results.values.toList();
+    if (shuffle) stories.shuffle(_random);
+    return List.unmodifiable(stories);
   }
 
   static List<Object?> _rows(Map<String, dynamic> response, String name) {

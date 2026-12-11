@@ -23,6 +23,15 @@ class AppLocalizationsTr extends AppLocalizations {
   String get rewardsBalance => 'Bakiye';
 
   @override
+  String get rewardsTasks => 'Ödül kazan';
+
+  @override
+  String get rewardsTasksEmpty => 'Şu anda görev yok.';
+
+  @override
+  String get rewardsTasksLoadFailed => 'Ödüller yüklenemedi.';
+
+  @override
   String get navigationProfile => 'Profil';
 
   @override
@@ -185,6 +194,9 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get playerNext => 'Sonraki';
+
+  @override
+  String get playerBrowse => 'Keşfet';
 
   @override
   String get playerAllEpisodes => 'Tüm bölümler';

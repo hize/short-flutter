@@ -10,7 +10,8 @@ enum EpisodeVideoStatus { loading, ready, failed }
 class EpisodeVideo extends ChangeNotifier {
   EpisodeVideo({required this.onCompleted});
 
-  static const _mediaTimeout = Duration(seconds: 18);
+  static const _addressTimeout = Duration(seconds: 18);
+  static const _mediaTimeout = Duration(seconds: 30);
 
   final VoidCallback onCompleted;
   VideoPlayerController? _player;
@@ -36,7 +37,7 @@ class EpisodeVideo extends ChangeNotifier {
       var initializingMedia = false;
       final elapsed = Stopwatch()..start();
       try {
-        final uri = await getUrl().timeout(_mediaTimeout);
+        final uri = await getUrl().timeout(_addressTimeout);
         if (request != _request) return;
         if (uri.scheme != 'https' || uri.host.isEmpty) {
           throw const FormatException('Invalid episode video address.');
@@ -53,19 +54,22 @@ class EpisodeVideo extends ChangeNotifier {
         return;
       } catch (error) {
         if (request != _request) return;
+        final retryable = _isTransientLoadError(error);
         if (kDebugMode) {
           final stage = initializingMedia
               ? 'media initialization'
               : 'address lookup';
-          final reason = _isTransientLoadError(error)
-              ? 'transient network error'
-              : error.runtimeType.toString();
+          final reason = switch (error) {
+            TimeoutException() => 'timed out',
+            _ when retryable => 'transient network error',
+            _ => error.runtimeType.toString(),
+          };
           debugPrint(
             'Episode playback $stage failed: $reason '
             '(attempt ${attempt + 1}, ${elapsed.elapsedMilliseconds} ms)',
           );
         }
-        if (attempt == 0 && _isTransientLoadError(error)) {
+        if (attempt == 0 && retryable) {
           _discardPlayer();
           continue;
         }

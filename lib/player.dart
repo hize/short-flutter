@@ -42,6 +42,8 @@ class StoryPlayer extends StatefulWidget {
     this.loadPlaybackUrl,
     this.playbackActive = true,
     this.onBack,
+    this.onBrowse,
+    this.browsing = false,
   });
 
   final Story story;
@@ -58,6 +60,8 @@ class StoryPlayer extends StatefulWidget {
   final Future<Uri> Function(Story, int)? loadPlaybackUrl;
   final bool playbackActive;
   final VoidCallback? onBack;
+  final VoidCallback? onBrowse;
+  final bool browsing;
 
   @override
   State<StoryPlayer> createState() => _StoryPlayerState();
@@ -111,21 +115,25 @@ class _StoryPlayerState extends State<StoryPlayer> {
 
   void _onVideoCompleted() {
     final fromFeed = widget.onBack == null;
+    final episode = widget.episode;
     unawaited(
       widget.episodeApi.reportCompleted(
         widget.story,
-        widget.episode,
+        episode,
         fromFeed: fromFeed,
       ),
     );
     final lifecycle = WidgetsBinding.instance.lifecycleState;
-    if (!fromFeed ||
-        !widget.playbackActive ||
+    if (!widget.playbackActive ||
         _showingEpisodes ||
         (lifecycle != null && lifecycle != AppLifecycleState.resumed)) {
       return;
     }
-    widget.onNext();
+    if (fromFeed) {
+      widget.onNext();
+    } else if (episode < widget.story.episodes) {
+      unawaited(_episodeAction(target: episode + 1, announce: false));
+    }
   }
 
   void _loadEpisode() {
@@ -171,7 +179,7 @@ class _StoryPlayerState extends State<StoryPlayer> {
     super.dispose();
   }
 
-  Future<void> _episodeAction({int? target}) async {
+  Future<void> _episodeAction({int? target, bool announce = true}) async {
     if (widget.onBack == null) {
       widget.onOpenDetail();
       return;
@@ -192,7 +200,7 @@ class _StoryPlayerState extends State<StoryPlayer> {
       final episode = target ?? await _pickEpisode(story, currentEpisode);
       if (episode == null || !mounted || !selectionIsCurrent()) return;
 
-      if (await _unlockSelection(episode, announce: true)) {
+      if (await _unlockSelection(episode, announce: announce)) {
         resume = episode == currentEpisode;
       }
     } finally {
@@ -446,14 +454,95 @@ class _StoryPlayerState extends State<StoryPlayer> {
     );
   }
 
+  Widget _videoSurface(VideoPlayerController? controller, BoxFit fit) {
+    final videoSize = controller?.value.size ?? Size.zero;
+    return ExcludeSemantics(
+      child: controller == null
+          ? StoryCover(
+              widget.story.image,
+              fit: fit,
+              placeholderColor: _playerBackground,
+            )
+          : FittedBox(
+              fit: fit,
+              clipBehavior: Clip.hardEdge,
+              child: SizedBox.fromSize(
+                size: videoSize.isEmpty || !videoSize.isFinite
+                    ? const Size.square(1)
+                    : videoSize,
+                child: VideoPlayer(controller, key: ObjectKey(controller)),
+              ),
+            ),
+    );
+  }
+
+  Widget _progressOverlay(VideoPlayerController? controller, bool real) =>
+      Positioned(
+        bottom: 0,
+        left: 0,
+        right: 0,
+        child: controller == null
+            ? _PlaybackProgress(preview: !real, value: real ? 0 : .35)
+            : ValueListenableBuilder<VideoPlayerValue>(
+                valueListenable: controller,
+                builder: (context, value, child) {
+                  final duration = value.duration.inMilliseconds;
+                  final progress = duration > 0
+                      ? value.position.inMilliseconds / duration
+                      : 0.0;
+                  return _PlaybackProgress(
+                    value: progress.clamp(0.0, 1.0).toDouble(),
+                  );
+                },
+              ),
+      );
+
+  Widget _browsePreview(
+    VideoPlayerController? controller,
+    bool real,
+    EdgeInsets insets,
+    AppLocalizations strings,
+  ) => ColoredBox(
+    color: _playerBackground,
+    child: Padding(
+      padding: EdgeInsets.only(
+        left: insets.left,
+        top: insets.top,
+        right: insets.right,
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) => Stack(
+          fit: StackFit.expand,
+          children: [
+            _videoSurface(
+              controller,
+              MediaQuery.orientationOf(context) == Orientation.landscape
+                  ? BoxFit.cover
+                  : BoxFit.contain,
+            ),
+            _buildPlaybackControl(
+              controller,
+              real,
+              math.max(0.0, (constraints.maxHeight - _playbackControlSize) / 2),
+              strings,
+            ),
+            _progressOverlay(controller, real),
+          ],
+        ),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final strings = AppLocalizations.of(context);
     final detail = widget.onBack != null;
     final real = _canLoadVideo;
     final controller = _video.controller;
-    final videoSize = controller?.value.size ?? Size.zero;
     final insets = MediaQuery.viewPaddingOf(context);
+    if (widget.browsing) {
+      return _browsePreview(controller, real, insets, strings);
+    }
     final infoBottom = detail ? math.max(31.0, insets.bottom + 15) : 31.0;
 
     return ColoredBox(
@@ -493,6 +582,7 @@ class _StoryPlayerState extends State<StoryPlayer> {
             onSaved: widget.onToggleSaved,
             onEpisodes: _episodeAction,
             onNext: _nextStory,
+            onBrowse: widget.onBrowse,
           );
           final info = _StoryInfo(
             title: widget.story.title,
@@ -515,27 +605,7 @@ class _StoryPlayerState extends State<StoryPlayer> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                ExcludeSemantics(
-                  child: controller != null
-                      ? FittedBox(
-                          fit: BoxFit.cover,
-                          clipBehavior: Clip.hardEdge,
-                          child: SizedBox.fromSize(
-                            size: videoSize.isEmpty || !videoSize.isFinite
-                                ? const Size.square(1)
-                                : videoSize,
-                            child: VideoPlayer(
-                              controller,
-                              key: ObjectKey(controller),
-                            ),
-                          ),
-                        )
-                      : StoryCover(
-                          widget.story.image,
-                          fit: BoxFit.cover,
-                          placeholderColor: _playerBackground,
-                        ),
-                ),
+                _videoSurface(controller, BoxFit.cover),
                 const IgnorePointer(
                   child: DecoratedBox(
                     decoration: BoxDecoration(
@@ -674,25 +744,7 @@ class _StoryPlayerState extends State<StoryPlayer> {
                     ],
                   ),
                 ),
-                Positioned(
-                  bottom: 0,
-                  left: 0,
-                  right: 0,
-                  child: controller == null
-                      ? _PlaybackProgress(preview: !real, value: real ? 0 : .35)
-                      : ValueListenableBuilder<VideoPlayerValue>(
-                          valueListenable: controller,
-                          builder: (context, value, child) {
-                            final duration = value.duration.inMilliseconds;
-                            final progress = duration > 0
-                                ? value.position.inMilliseconds / duration
-                                : 0.0;
-                            return _PlaybackProgress(
-                              value: progress.clamp(0.0, 1.0).toDouble(),
-                            );
-                          },
-                        ),
-                ),
+                _progressOverlay(controller, real),
               ],
             ),
           );
@@ -799,6 +851,7 @@ class _PlayerActions extends StatelessWidget {
     required this.onSaved,
     required this.onEpisodes,
     required this.onNext,
+    this.onBrowse,
   });
 
   final bool horizontal;
@@ -806,6 +859,7 @@ class _PlayerActions extends StatelessWidget {
   final VoidCallback onSaved;
   final VoidCallback onEpisodes;
   final VoidCallback onNext;
+  final VoidCallback? onBrowse;
 
   @override
   Widget build(BuildContext context) {
@@ -827,6 +881,12 @@ class _PlayerActions extends StatelessWidget {
         icon: Icons.swap_vert_rounded,
         onPressed: onNext,
       ),
+      if (onBrowse case final browse?)
+        _SideControl(
+          label: strings.playerBrowse,
+          icon: Icons.video_library_outlined,
+          onPressed: browse,
+        ),
     ];
     return horizontal
         ? Row(

@@ -127,6 +127,24 @@ abstract class AppLocalizations {
   /// **'Balance'**
   String get rewardsBalance;
 
+  /// No description provided for @rewardsTasks.
+  ///
+  /// In en, this message translates to:
+  /// **'Earn Rewards'**
+  String get rewardsTasks;
+
+  /// No description provided for @rewardsTasksEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No tasks available right now.'**
+  String get rewardsTasksEmpty;
+
+  /// No description provided for @rewardsTasksLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t load rewards.'**
+  String get rewardsTasksLoadFailed;
+
   /// No description provided for @navigationProfile.
   ///
   /// In en, this message translates to:
@@ -402,6 +420,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Next'**
   String get playerNext;
+
+  /// No description provided for @playerBrowse.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse'**
+  String get playerBrowse;
 
   /// No description provided for @playerAllEpisodes.
   ///

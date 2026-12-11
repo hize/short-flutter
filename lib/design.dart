@@ -11,6 +11,11 @@ const lime = Color(0xffd8f15a);
 const olive = Color(0xff708139);
 const night = Color(0xff1b2939);
 const lightBackground = Color(0xfff9faf8);
+const rewardsGradient = LinearGradient(
+  begin: Alignment.topLeft,
+  end: Alignment.bottomRight,
+  colors: [Color(0xff172923), Color(0xff36523d)],
+);
 
 class Palette {
   Palette(BuildContext context)
@@ -35,6 +40,33 @@ TextStyle heading(double size) => TextStyle(
   letterSpacing: -size * .048,
   height: 1.07,
 );
+
+final pageTitleStyle = heading(
+  25,
+).copyWith(letterSpacing: -1.7, fontWeight: FontWeight.w900);
+
+class PageHeader extends StatelessWidget {
+  const PageHeader({super.key, required this.title, this.trailing});
+
+  static const minHeight = 48.0;
+  static const topPadding = 8.0;
+  static const maxContentWidth = 850.0;
+
+  final Widget title;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(minHeight: minHeight),
+    child: Row(
+      spacing: 12,
+      children: [
+        Expanded(child: Semantics(header: true, child: title)),
+        ?trailing,
+      ],
+    ),
+  );
+}
 
 class Kicker extends StatelessWidget {
   const Kicker(this.text, {super.key, this.color});
@@ -135,10 +167,8 @@ class Wordmark extends StatelessWidget {
         ),
       ],
     ),
-    style: heading(25).copyWith(
-      letterSpacing: -1.7,
+    style: pageTitleStyle.copyWith(
       color: onDark ? Colors.white : Palette(context).text,
-      fontWeight: FontWeight.w900,
     ),
   );
 }
