@@ -1,6 +1,14 @@
 import 'dart:convert';
 import 'dart:math';
 
+typedef TimerWebRequest =
+    Future<Object?> Function(
+      bool isRating,
+      String method,
+      String path,
+      Object? parameters,
+    );
+
 class WebDialogAction {
   const WebDialogAction({
     required this.action,
@@ -19,17 +27,26 @@ class RewardsWebBridge {
     required Future<Map<String, dynamic>> Function(Map<String, Object?>) submit,
     required void Function(WebDialogAction) onAction,
     required void Function() onClose,
+    TimerWebRequest? timerRequest,
   }) : _page = page,
-       _params = _readParams(page),
+       _params = timerRequest == null ? _readParams(page) : const {},
        _submit = submit,
        _onAction = onAction,
        _onClose = onClose,
+       _timerRequest = timerRequest,
        _nonce = _newNonce();
 
   static const channelName = 'ShortFlickWeb';
   static const _host = 'api.dramahill.com';
   static const _path = '/html/hw/withdraw/id/withdraw_reward_dialog.html';
   static const _submitPath = 'overseas/users/money/withdraw-v8/public';
+  static const _ratingPath = '/html/hw/rate/ios_rate_id.html';
+  static const _walletPath = '/html/hw/withdraw/vn/withdraw_ewallet.html';
+  static const _timerHosts = {
+    'api.shortplaylets.com',
+    'api.dramahill.com',
+    'api.bingevoya.com',
+  };
   static const _walletTypes = {'OVO', 'DANA', 'SHOPEEPAY'};
   static const _paymentKeys = {
     'type',
@@ -52,13 +69,26 @@ class RewardsWebBridge {
   final Future<Map<String, dynamic>> Function(Map<String, Object?>) _submit;
   final void Function(WebDialogAction) _onAction;
   final void Function() _onClose;
+  final TimerWebRequest? _timerRequest;
   final String _nonce;
   bool _disposed = false;
   bool _submitted = false;
   bool _actionSent = false;
+  bool _withdrawing = false;
+
+  bool get isTimerWallet => _timerRequest != null && _page.path == _walletPath;
+
+  bool get bridgeEnabled =>
+      _timerRequest == null ||
+      (_page.scheme == 'https' &&
+          _page.port == 443 &&
+          _page.userInfo.isEmpty &&
+          _timerHosts.contains(_page.host) &&
+          (_page.path == _ratingPath || _page.path == _walletPath));
 
   bool allowsPage(String url) {
     final candidate = Uri.tryParse(url);
+    if (_timerRequest != null) return candidate == _page;
     return candidate != null &&
         _isRewardsPage(candidate) &&
         candidate.fragment == _page.fragment;
@@ -74,6 +104,7 @@ class RewardsWebBridge {
   if (Object.prototype.hasOwnProperty.call(window, '__shortFlickRewardsResult')) return 0;
 
   const nonce = ${_javascriptString(_nonce)};
+  const timer = ${_timerRequest != null};
   const send = channel.postMessage.bind(channel);
   const pending = new Map();
   const error = () => new Error('Request unavailable.');
@@ -101,6 +132,22 @@ class RewardsWebBridge {
     return 1;
   };
 
+  const request = (method, url, body) => new Promise((resolve, reject) => {
+    if ((!timer && (method !== 'POST' || url !== '$_submitPath')) ||
+        pending.size >= (timer ? 8 : 1)) {
+      reject(error());
+      return;
+    }
+    const callbackId = 'cb_' + (++counter);
+    const timeout = setTimeout(() => settle(nonce, callbackId, false, ''), 25000);
+    pending.set(callbackId, { resolve, reject, timer: timeout });
+    try {
+      dispatch(method, { callbackId, url, body });
+    } catch (_) {
+      settle(nonce, callbackId, false, '');
+    }
+  });
+
   Object.defineProperties(window, {
     __shortFlickRewardsResult: { value: settle },
     Android: { value: Object.freeze({
@@ -110,20 +157,8 @@ class RewardsWebBridge {
       close: () => dispatch('close'),
     }) },
     nativeHttp: { value: Object.freeze({
-      post: (url, body) => new Promise((resolve, reject) => {
-        if (url !== '$_submitPath' || pending.size !== 0) {
-          reject(error());
-          return;
-        }
-        const callbackId = 'cb_' + (++counter);
-        const timer = setTimeout(() => settle(nonce, callbackId, false, ''), 25000);
-        pending.set(callbackId, { resolve, reject, timer });
-        try {
-          dispatch('POST', { callbackId, url, body });
-        } catch (_) {
-          settle(nonce, callbackId, false, '');
-        }
-      }),
+      ...(timer ? { get: (url, query) => request('GET', url, query) } : {}),
+      post: (url, body) => request('POST', url, body),
     }) },
   });
   return 1;
@@ -134,7 +169,7 @@ class RewardsWebBridge {
     String message, {
     required Future<void> Function(String) evaluate,
   }) async {
-    if (_disposed || message.length > 8192) return;
+    if (_disposed || !bridgeEnabled || message.length > 8192) return;
     final Object? decoded;
     try {
       decoded = jsonDecode(message);
@@ -145,16 +180,73 @@ class RewardsWebBridge {
 
     switch (decoded['method']) {
       case 'doAction':
-        _dispatchAction(decoded);
+        if (_timerRequest == null) {
+          _dispatchAction(decoded);
+        } else {
+          _dispatchTimerAction(decoded);
+        }
       case 'close':
         dispose();
         _onClose();
-      case 'POST':
+      case final String method when method == 'POST' || method == 'GET':
         final id = decoded['callbackId'];
         if (id is String && _callbackId.hasMatch(id)) {
-          await _post(decoded, id, evaluate);
+          if (_timerRequest case final request?) {
+            await _requestTimerPage(request, method, decoded, id, evaluate);
+          } else if (method == 'POST') {
+            await _post(decoded, id, evaluate);
+          }
         }
     }
+  }
+
+  void _dispatchTimerAction(Map<String, dynamic> message) {
+    final rawAction = message['action'];
+    final action = rawAction is String ? rawAction.toLowerCase() : null;
+    final raw = message['param0'];
+    final param = raw is String || raw is num ? raw.toString() : '';
+    if (action == null || param.length > 2048) return;
+    final allowed = _page.path == _ratingPath
+        ? const {'rateia', 'rateis', 'rateias', 'setpasteboard'}
+        : const {'redpacket'};
+    if (!allowed.contains(action) ||
+        (action != 'setpasteboard' && _actionSent)) {
+      return;
+    }
+    if (action != 'setpasteboard') _actionSent = true;
+    _onAction(WebDialogAction(action: action, param0: param, param1: ''));
+  }
+
+  Future<void> _requestTimerPage(
+    TimerWebRequest request,
+    String method,
+    Map<String, dynamic> message,
+    String id,
+    Future<void> Function(String) evaluate,
+  ) async {
+    final path = message['url'];
+    String? response;
+    if (path is String && path.length <= 128) {
+      final withdrawal = path == _submitPath || path == '/$_submitPath';
+      if (!withdrawal || !_withdrawing) {
+        if (withdrawal) _withdrawing = true;
+        try {
+          response = jsonEncode(
+            await request(
+              _page.path == _ratingPath,
+              method,
+              path,
+              message['body'],
+            ),
+          );
+        } catch (_) {
+          // Reject without exposing transport details to the page.
+        } finally {
+          if (withdrawal) _withdrawing = false;
+        }
+      }
+    }
+    await _reply(id, response, evaluate);
   }
 
   void _dispatchAction(Map<String, dynamic> message) {
@@ -191,6 +283,14 @@ class RewardsWebBridge {
         // Reject without exposing transport details or payment data to the page.
       }
     }
+    await _reply(id, encodedResponse, evaluate);
+  }
+
+  Future<void> _reply(
+    String id,
+    String? encodedResponse,
+    Future<void> Function(String) evaluate,
+  ) async {
     if (_disposed) return;
     try {
       await evaluate(

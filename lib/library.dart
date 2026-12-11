@@ -41,6 +41,8 @@ class Library extends ChangeNotifier {
           item['image'] as String? ?? '',
           description: item['description'] as String?,
           originId: item['originId'] as String?,
+          source: item['source'] as String?,
+          scene: item['scene'] as String?,
         );
       }
     }
@@ -57,8 +59,7 @@ class Library extends ChangeNotifier {
     _saved.addAll(_storedIds(decoded['saved']));
     _history.addAll(_storedIds(decoded['history']));
     final episodes = decoded['episodes'];
-    final access = decoded['unlocked'];
-    final previousFirstAdEpisode = decoded['firstAdEpisode'] ?? 9;
+    final access = decoded['serverUnlocked'];
     for (final story in _stories.values) {
       final id = story.id;
       final legacyId = id.startsWith('demo:') ? id.substring(5) : null;
@@ -66,22 +67,14 @@ class Library extends ChangeNotifier {
       if (unlocked is List) {
         _unlocked[id] = unlocked
             .whereType<int>()
-            .where(
-              (number) => number >= firstAdEpisode && number <= story.episodes,
-            )
+            .where((number) => number >= 1 && number <= story.episodes)
             .toSet();
       }
       final episode = episodes is Map
           ? episodes[id] ?? episodes[legacyId]
           : null;
       if (episode is! int || episode < 1 || episode > story.episodes) continue;
-      // Preserve the last episode if it was free in the saved version.
-      if (episode >= firstAdEpisode &&
-          previousFirstAdEpisode is int &&
-          episode < previousFirstAdEpisode) {
-        _unlocked.putIfAbsent(id, () => {}).add(episode);
-      }
-      if (isAvailable(id, episode)) _episodes[id] = episode;
+      _episodes[id] = episode;
     }
   }
 
@@ -121,35 +114,42 @@ class Library extends ChangeNotifier {
 
   int episodeFor(String id) {
     final episode = _episodes[id] ?? 1;
-    return isAvailable(id, episode) ? episode : 1;
+    return episode <= (_stories[id]?.episodes ?? 0) ? episode : 1;
   }
 
   Set<int> unlockedFor(String id) => _unlocked[id] ?? const {};
 
-  bool isAvailable(String id, int episode) =>
-      episode >= 1 &&
-      episode <= (_stories[id]?.episodes ?? 0) &&
-      (episode < firstAdEpisode || unlockedFor(id).contains(episode));
+  int previewEpisodeFor(String id) {
+    final episode = episodeFor(id);
+    return unlockedFor(id).contains(episode) ? episode : 1;
+  }
 
   void open(Story story) {
     _recordWatch(story);
     notifyListeners();
   }
 
-  void selectEpisode(Story story, int episode) {
-    _stories[story.id] = story;
-    if (!isAvailable(story.id, episode)) return;
+  void unlockEpisode(
+    Story story,
+    int episode, {
+    required int count,
+    required bool announce,
+  }) {
+    if (episode < 1 || episode > story.episodes || count < 1) {
+      return;
+    }
+    final unlocked = _unlocked.putIfAbsent(story.id, () => {});
+    final granted = count.clamp(1, story.episodes - episode + 1);
+    for (var offset = 0; offset < granted; offset++) {
+      unlocked.add(episode + offset);
+    }
     _episodes[story.id] = episode;
     _recordWatch(story);
-    toast(_strings.libraryEpisodeSelected(episode));
-  }
-
-  void unlockEpisode(Story story, int episode) {
-    if (episode < firstAdEpisode || episode > story.episodes) return;
-    _unlocked.putIfAbsent(story.id, () => {}).add(episode);
-    _episodes[story.id] = episode;
-    _recordWatch(story);
-    toast(_strings.libraryEpisodeUnlocked);
+    if (announce) {
+      toast(_strings.libraryEpisodeUnlocked);
+    } else {
+      notifyListeners();
+    }
   }
 
   void toggleSaved(Story story) {
@@ -207,9 +207,10 @@ class Library extends ChangeNotifier {
       'languageOverride': _languageOverride?.code,
       'saved': _saved.toList(),
       'history': _history,
-      'firstAdEpisode': firstAdEpisode,
       'episodes': _episodes,
-      'unlocked': _unlocked.map((id, values) => MapEntry(id, values.toList())),
+      'serverUnlocked': _unlocked.map(
+        (id, values) => MapEntry(id, values.toList()),
+      ),
       'stories': {
         for (final id in {..._history, ..._saved})
           if (!id.startsWith('demo:'))
@@ -221,6 +222,8 @@ class Library extends ChangeNotifier {
                 'image': story.image,
                 'description': story.description,
                 'originId': story.originId,
+                'source': story.source,
+                'scene': story.scene,
               },
       },
     });

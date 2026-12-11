@@ -2,11 +2,11 @@ import 'dart:ui';
 
 import 'ndp.dart';
 
-enum AppTab { discover, watch, profile }
+enum AppTab { discover, watch, rewards, profile }
 
 class StartupConfiguration {
   const StartupConfiguration._({
-    this.tabs = AppTab.values,
+    this.tabs = const [AppTab.discover, AppTab.watch, AppTab.profile],
     this.initialTab = AppTab.discover,
     this.navigationBackground,
     this.rewardedPlacement,
@@ -72,6 +72,7 @@ class StartupConfiguration {
     'dramafeed' ||
     'dramafeedv4' => AppTab.watch,
     'profile' || 'my' || 'myv2' || 'chatmy' => AppTab.profile,
+    'task' => AppTab.rewards,
     _ => null,
   };
 

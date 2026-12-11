@@ -1,5 +1,8 @@
 package com.shortflick.playlets
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import com.secmtp.sdk.core.api.ATCustomContentInfo
 import com.secmtp.sdk.core.api.ATSDKGlobalSetting
 import io.flutter.embedding.android.FlutterActivity
@@ -14,6 +17,20 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        MethodChannel(messenger, "shortflick/review").setMethodCallHandler { call, result ->
+            if (call.method != "rate" && call.method != "review") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            val uri = Uri.parse("https://play.google.com/store/apps/details")
+                .buildUpon().appendQueryParameter("id", packageName).build()
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, uri))
+                result.success(null)
+            } catch (_: ActivityNotFoundException) {
+                result.error("review_unavailable", "No app can open the store page.", null)
+            }
+        }
         lifecycleChannel = MethodChannel(messenger, "shortflick/lifecycle")
         cacheChannel = MethodChannel(messenger, "shortflick/cache").apply {
             setMethodCallHandler { call, result ->

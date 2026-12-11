@@ -23,6 +23,10 @@ class CatalogClient {
   CatalogClient(this._client, {Random? random}) : _random = random ?? Random();
 
   static final _dramaIdFormat = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_-]*$');
+  static final _encodedPlaybackScheme = RegExp(
+    r'^https?%3a(?:%2f|/){2}',
+    caseSensitive: false,
+  );
   final NdpClient _client;
   final Random _random;
   final _turkishHomePages =
@@ -115,7 +119,7 @@ class CatalogClient {
       throw const FormatException('Episode response does not match selection.');
     }
 
-    return _httpsUrl(row['originalVideoUrl']);
+    return _playbackUrl(row['originalVideoUrl']);
   }
 
   Future<CatalogPage> _load(
@@ -192,6 +196,8 @@ class CatalogClient {
       _httpsUrl(row['coverImgUrl'])?.toString() ?? '',
       description: _text(row['introduce']),
       originId: originId,
+      source: _text(row['src']),
+      scene: _text(row['scene']),
     );
   }
 
@@ -200,6 +206,21 @@ class CatalogClient {
 
   static int? _number(Object? value) =>
       value is int ? value : int.tryParse(_text(value) ?? '');
+
+  static Uri? _playbackUrl(Object? value) {
+    final text = _text(value);
+    if (text == null) return null;
+    if (!_encodedPlaybackScheme.hasMatch(text)) return _httpsUrl(text);
+    try {
+      // Unwrap the complete URL once. Its path and query may have their own
+      // escaped values, including delimiters inside a signed query.
+      return _httpsUrl(Uri.decodeQueryComponent(text));
+    } on ArgumentError {
+      return null;
+    } on FormatException {
+      return null;
+    }
+  }
 
   static Uri? _httpsUrl(Object? value) {
     final uri = Uri.tryParse(_text(value) ?? '');

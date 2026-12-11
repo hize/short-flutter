@@ -32,13 +32,38 @@ Future<WebDialogAction?> showRewardsWebDialog(
   ),
 );
 
+const timerDialogRoute = 'timerActionDialog';
+
+Future<WebDialogAction?> showTimerWebDialog(
+  BuildContext context,
+  Uri page,
+  TimerWebRequest request,
+) => Navigator.of(context, rootNavigator: true).push<WebDialogAction>(
+  PageRouteBuilder<WebDialogAction>(
+    settings: const RouteSettings(name: timerDialogRoute),
+    fullscreenDialog: true,
+    opaque: false,
+    barrierColor: const Color(0x80000000),
+    pageBuilder: (_, _, _) => _RewardsWebDialog(
+      page: page,
+      submit: (_) async => throw UnsupportedError('Use the timer Web bridge.'),
+      timerRequest: request,
+    ),
+  ),
+);
+
 enum _PageState { loading, ready, failed }
 
 class _RewardsWebDialog extends StatefulWidget {
-  const _RewardsWebDialog({required this.page, required this.submit});
+  const _RewardsWebDialog({
+    required this.page,
+    required this.submit,
+    this.timerRequest,
+  });
 
   final Uri page;
   final RedeemRewards submit;
+  final TimerWebRequest? timerRequest;
 
   @override
   State<_RewardsWebDialog> createState() => _RewardsWebDialogState();
@@ -60,7 +85,14 @@ class _RewardsWebDialogState extends State<_RewardsWebDialog> {
     _bridge = RewardsWebBridge(
       page: widget.page,
       submit: widget.submit,
-      onAction: (action) => _action = action,
+      timerRequest: widget.timerRequest,
+      onAction: (action) {
+        if (widget.timerRequest != null && action.action == 'setpasteboard') {
+          Clipboard.setData(ClipboardData(text: action.param0)).ignore();
+        } else {
+          _action = action;
+        }
+      },
       onClose: _close,
     );
     _controller = WebViewController();
@@ -138,14 +170,26 @@ class _RewardsWebDialogState extends State<_RewardsWebDialog> {
   Future<void> _installBridge(String url) async {
     if (_state != _PageState.loading || !_bridge.allowsPage(url)) return;
     final attempt = _loadAttempt;
+    if (!_bridge.bridgeEnabled) {
+      _loadTimer?.cancel();
+      if (mounted) setState(() => _state = _PageState.ready);
+      return;
+    }
     try {
       // Keep the page covered until the bridge replaces its preview fallback.
       final installed = await _controller.runJavaScriptReturningResult('''
 (() => {
+  const resumeWallet = ${_bridge.isTimerWallet} &&
+    typeof _rendered !== 'undefined' && _rendered;
   const installed = ${_bridge.bootstrap.trim()};
   if (installed === 1) {
     const backdrop = document.querySelector('.bg-mask');
     if (backdrop) backdrop.style.backgroundColor = 'transparent';
+    if (${widget.timerRequest != null}) {
+      document.documentElement.style.backgroundColor = 'transparent';
+      if (document.body) document.body.style.backgroundColor = 'transparent';
+    }
+    if (resumeWallet && typeof init === 'function') setTimeout(init, 100);
   }
   return installed;
 })()

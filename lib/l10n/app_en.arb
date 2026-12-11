@@ -2,6 +2,8 @@
   "@@locale": "en",
   "navigationDiscover": "Discover",
   "navigationRecommend": "Recommend",
+  "navigationRewards": "Rewards",
+  "rewardsBalance": "Balance",
   "navigationProfile": "Profile",
   "navigationBack": "Back",
   "catalogMoreFailed": "Could not load more stories. Try again.",
@@ -10,18 +12,10 @@
   "catalogRetry": "Try again",
   "catalogSearchMore": "Search more stories",
   "catalogLoadMore": "Load more",
-  "libraryEpisodeSelected": "Episode {episode} selected",
   "libraryEpisodeUnlocked": "Episode unlocked",
   "libraryRemovedFromList": "Removed from My list",
   "libraryAddedToList": "Added to My list",
   "libraryPlaybackPreview": "Playback preview",
-  "@libraryEpisodeSelected": {
-    "placeholders": {
-      "episode": {
-        "type": "int"
-      }
-    }
-  },
   "searchButton": "Search",
   "discoverContinueWatching": "Continue watching",
   "discoverViewAll": "VIEW ALL",
@@ -100,14 +94,15 @@
   "playerEpisodeSummary": "{title} · {count} episodes",
   "playerCurrentEpisode": "Current episode {episode}",
   "playerEpisodeCell": "Episode {episode}",
-  "playerLockedEpisodeCell": "Episode {episode}, locked",
-  "playerFreeEpisodes": "Episodes 1–{freeEpisodes} are free. Watch an ad to unlock each episode from {firstAdEpisode} onward.",
   "playerClose": "Close",
   "playerUnlockEpisode": "Unlock episode {number}",
   "playerUnlockDescription": "Watch a short ad to unlock this episode and continue the story.",
   "playerPreparingAd": "Preparing ad…",
   "playerWatchAdToUnlock": "Watch ad to unlock",
-  "playerAdUnavailable": "Ad unavailable or closed before completion. Try again.",
+  "playerUnlockFailed": "Could not unlock this episode. Try again.",
+  "playerUnlockingEpisode": "Unlocking episode…",
+  "playerClaimReward": "Claim",
+  "playerCancelReward": "Cancel",
   "@playerProgressPercent": {
     "placeholders": {
       "percent": {
@@ -142,23 +137,6 @@
   "@playerEpisodeCell": {
     "placeholders": {
       "episode": {
-        "type": "int"
-      }
-    }
-  },
-  "@playerLockedEpisodeCell": {
-    "placeholders": {
-      "episode": {
-        "type": "int"
-      }
-    }
-  },
-  "@playerFreeEpisodes": {
-    "placeholders": {
-      "freeEpisodes": {
-        "type": "int"
-      },
-      "firstAdEpisode": {
         "type": "int"
       }
     }

@@ -7,6 +7,8 @@ class Story {
     this.image, {
     this.description,
     this.originId,
+    this.source,
+    this.scene,
   });
 
   final String id;
@@ -16,6 +18,8 @@ class Story {
   final String image;
   final String? description;
   final String? originId;
+  final String? source;
+  final String? scene;
 }
 
 const stories = [
@@ -57,5 +61,3 @@ const stories = [
 ];
 
 const genres = ['All', 'Romance', 'Drama', 'Comedy', 'Mystery'];
-
-const firstAdEpisode = 7;

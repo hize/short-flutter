@@ -17,6 +17,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get navigationRecommend => 'Recommend';
 
   @override
+  String get navigationRewards => 'Rewards';
+
+  @override
+  String get rewardsBalance => 'Balance';
+
+  @override
   String get navigationProfile => 'Profile';
 
   @override
@@ -40,11 +46,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get catalogLoadMore => 'Load more';
-
-  @override
-  String libraryEpisodeSelected(int episode) {
-    return 'Episode $episode selected';
-  }
 
   @override
   String get libraryEpisodeUnlocked => 'Episode unlocked';
@@ -212,16 +213,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String playerLockedEpisodeCell(int episode) {
-    return 'Episode $episode, locked';
-  }
-
-  @override
-  String playerFreeEpisodes(int freeEpisodes, int firstAdEpisode) {
-    return 'Episodes 1–$freeEpisodes are free. Watch an ad to unlock each episode from $firstAdEpisode onward.';
-  }
-
-  @override
   String get playerClose => 'Close';
 
   @override
@@ -240,8 +231,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get playerWatchAdToUnlock => 'Watch ad to unlock';
 
   @override
-  String get playerAdUnavailable =>
-      'Ad unavailable or closed before completion. Try again.';
+  String get playerUnlockFailed => 'Could not unlock this episode. Try again.';
+
+  @override
+  String get playerUnlockingEpisode => 'Unlocking episode…';
+
+  @override
+  String get playerClaimReward => 'Claim';
+
+  @override
+  String get playerCancelReward => 'Cancel';
 
   @override
   String get profileSpace => 'YOUR SPACE';

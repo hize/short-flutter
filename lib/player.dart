@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
 import 'design.dart';
+import 'episode_api.dart';
 import 'episode_video.dart';
 import 'l10n/app_localizations.dart';
 import 'rewarded_ads.dart';
@@ -17,6 +18,7 @@ const _selectBackground = Color(0xFF1C2938);
 const _playerColumnWidth = 520.0;
 const _headerControlSize = 44.0;
 const _playbackControlSize = 55.0;
+const _verticalSwipeDistance = 80.0;
 const _sheetShape = RoundedRectangleBorder(
   borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
 );
@@ -30,12 +32,11 @@ class StoryPlayer extends StatefulWidget {
     required this.episode,
     required this.playing,
     required this.saved,
-    required this.unlocked,
     required this.onToggleSaved,
     required this.onNext,
-    required this.onEpisode,
     required this.onUnlock,
     required this.showRewardedAd,
+    required this.episodeApi,
     required this.onOpenDetail,
     required this.onTogglePlayback,
     this.loadPlaybackUrl,
@@ -47,12 +48,11 @@ class StoryPlayer extends StatefulWidget {
   final int episode;
   final bool playing;
   final bool saved;
-  final Set<int> unlocked;
   final VoidCallback onToggleSaved;
   final VoidCallback onNext;
-  final ValueChanged<int> onEpisode;
-  final ValueChanged<int> onUnlock;
+  final void Function(int episode, int count, bool announce) onUnlock;
   final ShowRewardedAd showRewardedAd;
+  final EpisodeApi episodeApi;
   final VoidCallback onOpenDetail;
   final VoidCallback onTogglePlayback;
   final Future<Uri> Function(Story, int)? loadPlaybackUrl;
@@ -65,35 +65,43 @@ class StoryPlayer extends StatefulWidget {
 
 class _StoryPlayerState extends State<StoryPlayer> {
   late final _video = EpisodeVideo(onCompleted: _onVideoCompleted);
+  (String, int)? _authorizedEpisode;
   bool _showingEpisodes = false;
+  bool _unlockingEpisode = false;
   double _dragStart = 0;
   double _dragEnd = 0;
 
-  static bool _canLoadVideo(StoryPlayer player) =>
-      player.loadPlaybackUrl != null &&
-      player.episode >= 1 &&
-      player.episode <= player.story.episodes &&
-      !_episodeLocked(player.episode, player.unlocked);
+  (String, int) get _currentEpisode => (widget.story.id, widget.episode);
+
+  bool get _needsAuthorization =>
+      widget.onBack != null && _authorizedEpisode != _currentEpisode;
+
+  bool get _canLoadVideo =>
+      !_needsAuthorization &&
+      widget.loadPlaybackUrl != null &&
+      widget.episode >= 1 &&
+      widget.episode <= widget.story.episodes;
 
   @override
   void initState() {
     super.initState();
     _video.addListener(_rebuildVideo);
     _video.setCovered(!widget.playbackActive);
-    _loadEpisode();
+    _updateEpisode();
   }
 
   @override
   void didUpdateWidget(StoryPlayer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_canLoadVideo(oldWidget) != _canLoadVideo(widget) ||
+    if ((oldWidget.loadPlaybackUrl == null) !=
+            (widget.loadPlaybackUrl == null) ||
         oldWidget.story.id != widget.story.id ||
         oldWidget.episode != widget.episode) {
       _video.setCovered(
         _showingEpisodes || !widget.playbackActive,
         resume: false,
       );
-      _loadEpisode();
+      _updateEpisode();
     } else if (oldWidget.playbackActive != widget.playbackActive) {
       _video.setCovered(_showingEpisodes || !widget.playbackActive);
     }
@@ -102,8 +110,16 @@ class _StoryPlayerState extends State<StoryPlayer> {
   void _rebuildVideo() => setState(() {});
 
   void _onVideoCompleted() {
+    final fromFeed = widget.onBack == null;
+    unawaited(
+      widget.episodeApi.reportCompleted(
+        widget.story,
+        widget.episode,
+        fromFeed: fromFeed,
+      ),
+    );
     final lifecycle = WidgetsBinding.instance.lifecycleState;
-    if (widget.onBack != null ||
+    if (!fromFeed ||
         !widget.playbackActive ||
         _showingEpisodes ||
         (lifecycle != null && lifecycle != AppLifecycleState.resumed)) {
@@ -113,7 +129,7 @@ class _StoryPlayerState extends State<StoryPlayer> {
   }
 
   void _loadEpisode() {
-    if (!_canLoadVideo(widget)) {
+    if (!_canLoadVideo) {
       _video.clear();
       return;
     }
@@ -123,6 +139,31 @@ class _StoryPlayerState extends State<StoryPlayer> {
     unawaited(_video.load(() => load(story, episode)));
   }
 
+  void _updateEpisode() {
+    _loadEpisode();
+    if (!_needsAuthorization) return;
+    final current = _currentEpisode;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && current == _currentEpisode) {
+        unawaited(_authorizeCurrent());
+      }
+    });
+  }
+
+  Future<void> _authorizeCurrent() async {
+    if (!_needsAuthorization ||
+        _showingEpisodes ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    _showingEpisodes = true;
+    try {
+      await _unlockSelection(widget.episode, announce: false);
+    } finally {
+      _showingEpisodes = false;
+    }
+  }
+
   @override
   void dispose() {
     _video.removeListener(_rebuildVideo);
@@ -130,17 +171,16 @@ class _StoryPlayerState extends State<StoryPlayer> {
     super.dispose();
   }
 
-  Future<void> _episodeAction() async {
+  Future<void> _episodeAction({int? target}) async {
     if (widget.onBack == null) {
       widget.onOpenDetail();
       return;
     }
-    if (_showingEpisodes) return;
+    if (_showingEpisodes || ModalRoute.of(context)?.isCurrent != true) return;
     _showingEpisodes = true;
     _video.setCovered(true);
     final story = widget.story;
     final currentEpisode = widget.episode;
-    final unlockedEpisodes = Set<int>.unmodifiable(widget.unlocked);
     final playerRoute = ModalRoute.of(context);
     var resume = true;
     bool selectionIsCurrent() =>
@@ -149,64 +189,151 @@ class _StoryPlayerState extends State<StoryPlayer> {
         playerRoute?.isCurrent == true;
 
     try {
-      ModalRoute<int>? picker;
-      final episode = await showModalBottomSheet<int>(
-        context: context,
-        routeSettings: const RouteSettings(name: 'episodePicker'),
-        isScrollControlled: true,
-        useSafeArea: true,
-        shape: _sheetShape,
-        constraints: const BoxConstraints(maxWidth: _playerColumnWidth),
-        sheetAnimationStyle: const AnimationStyle(
-          reverseDuration: Duration.zero,
-        ),
-        builder: (context) {
-          picker = ModalRoute.of<int>(context);
-          return LayoutBuilder(
-            builder: (context, constraints) => ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: constraints.maxHeight * .75,
-              ),
-              child: _EpisodeSheet(
-                story: story,
-                episode: currentEpisode,
-                unlocked: unlockedEpisodes,
-              ),
-            ),
-          );
-        },
-      );
-      if (episode == null) return;
-      await picker?.completed;
-      if (!mounted || !selectionIsCurrent()) return;
+      final episode = target ?? await _pickEpisode(story, currentEpisode);
+      if (episode == null || !mounted || !selectionIsCurrent()) return;
 
-      if (_episodeLocked(episode, widget.unlocked)) {
-        final unlocked = await showModalBottomSheet<bool>(
-          context: context,
-          routeSettings: const RouteSettings(name: 'episodeUnlock'),
-          isScrollControlled: true,
-          isDismissible: false,
-          constraints: const BoxConstraints(maxWidth: 420),
-          enableDrag: false,
-          useSafeArea: true,
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          builder: (context) => _UnlockSheet(
-            episode: episode,
-            showRewardedAd: widget.showRewardedAd,
-          ),
-        );
-        if (!mounted || unlocked != true || !selectionIsCurrent()) return;
+      if (await _unlockSelection(episode, announce: true)) {
         resume = episode == currentEpisode;
-        widget.onUnlock(episode);
-      } else {
-        resume = episode == currentEpisode;
-        widget.onEpisode(episode);
       }
     } finally {
       _showingEpisodes = false;
       if (mounted) _video.setCovered(!widget.playbackActive, resume: resume);
+    }
+  }
+
+  Future<int?> _pickEpisode(Story story, int currentEpisode) async {
+    ModalRoute<int>? picker;
+    final episode = await showModalBottomSheet<int>(
+      context: context,
+      routeSettings: const RouteSettings(name: 'episodePicker'),
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: _sheetShape,
+      constraints: const BoxConstraints(maxWidth: _playerColumnWidth),
+      sheetAnimationStyle: const AnimationStyle(reverseDuration: Duration.zero),
+      builder: (context) {
+        picker = ModalRoute.of<int>(context);
+        return LayoutBuilder(
+          builder: (context, constraints) => ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: constraints.maxHeight * .75),
+            child: _EpisodeSheet(story: story, episode: currentEpisode),
+          ),
+        );
+      },
+    );
+    if (episode != null) await picker?.completed;
+    return episode;
+  }
+
+  Future<bool> _unlockSelection(int episode, {required bool announce}) async {
+    final story = widget.story;
+    final current = _currentEpisode;
+    final route = ModalRoute.of(context);
+    bool selectionIsCurrent() =>
+        mounted && current == _currentEpisode && route?.isCurrent == true;
+
+    final count = await _requestUnlock(story, episode, selectionIsCurrent);
+    if (count == null || !selectionIsCurrent()) return false;
+    final loadCurrent = _needsAuthorization && episode == widget.episode;
+    _authorizedEpisode = (story.id, episode);
+    widget.onUnlock(episode, count, announce);
+    if (loadCurrent) _loadEpisode();
+    return true;
+  }
+
+  Future<int?> _requestUnlock(
+    Story story,
+    int episode,
+    bool Function() selectionIsCurrent,
+  ) async {
+    final api = widget.episodeApi;
+    final showAd = widget.showRewardedAd;
+    Future<Map<String, Object?>>? ad;
+
+    Future<int> unlockWithoutAd() => api.unlock(story, episode, const {});
+    Future<int> unlockWithAd() async {
+      final info = await (ad ??= _watchUnlockAd(showAd));
+      return api.unlock(story, episode, info);
+    }
+
+    setState(() => _unlockingEpisode = true);
+    try {
+      final decision = await api.tryUnlock(story, episode);
+      if (!mounted || !selectionIsCurrent()) return null;
+      if (!decision.showAd) return await unlockWithoutAd();
+      if (decision.style == EpisodeUnlockStyle.directAd) {
+        return await unlockWithAd();
+      }
+
+      setState(() => _unlockingEpisode = false);
+      const settings = RouteSettings(name: 'episodeUnlock');
+      if (decision.style == EpisodeUnlockStyle.reward) {
+        return await showDialog<int>(
+          context: context,
+          routeSettings: settings,
+          barrierDismissible: false,
+          useRootNavigator: false,
+          builder: (context) => _UnlockPrompt(
+            episode: episode,
+            reward: decision,
+            unlock: unlockWithoutAd,
+          ),
+        );
+      }
+      return await showModalBottomSheet<int>(
+        context: context,
+        routeSettings: settings,
+        isScrollControlled: true,
+        isDismissible: false,
+        constraints: const BoxConstraints(maxWidth: 420),
+        enableDrag: false,
+        useSafeArea: true,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        builder: (context) =>
+            _UnlockPrompt(episode: episode, unlock: unlockWithAd),
+      );
+    } catch (_) {
+      if (mounted && selectionIsCurrent()) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(AppLocalizations.of(context).playerUnlockFailed),
+          ),
+        );
+      }
+      return null;
+    } finally {
+      if (mounted && _unlockingEpisode) {
+        setState(() => _unlockingEpisode = false);
+      }
+    }
+  }
+
+  void _nextStory() {
+    if (!_showingEpisodes) widget.onNext();
+  }
+
+  void _handleVerticalSwipe() {
+    final distance = _dragStart - _dragEnd;
+    if (distance.abs() <= _verticalSwipeDistance) return;
+    if (widget.onBack == null) {
+      if (distance > 0) _nextStory();
+      return;
+    }
+    final target = widget.episode + (distance > 0 ? 1 : -1);
+    if (target >= 1 && target <= widget.story.episodes) {
+      unawaited(_episodeAction(target: target));
+    }
+  }
+
+  static Future<Map<String, Object?>> _watchUnlockAd(
+    ShowRewardedAd show,
+  ) async {
+    try {
+      return await show();
+    } catch (_) {
+      return const {};
     }
   }
 
@@ -220,6 +347,32 @@ class _StoryPlayerState extends State<StoryPlayer> {
       padding: EdgeInsets.only(top: buttonTop),
       child: Align(alignment: Alignment.topCenter, child: child),
     );
+
+    if (_unlockingEpisode) {
+      return placeAtCenter(
+        CircularProgressIndicator(
+          color: Colors.white,
+          semanticsLabel: strings.playerUnlockingEpisode,
+        ),
+      );
+    }
+
+    if (_needsAuthorization) {
+      return placeAtCenter(
+        TextButton.icon(
+          onPressed: _authorizeCurrent,
+          icon: const Icon(Icons.lock_outline_rounded),
+          label: Text(
+            strings.playerUnlockEpisode(_episodeNumber(widget.episode)),
+          ),
+          style: TextButton.styleFrom(
+            foregroundColor: Colors.white,
+            backgroundColor: const Color(0xAA111C2B),
+            minimumSize: const Size(44, 44),
+          ),
+        ),
+      );
+    }
 
     if (!real) {
       return placeAtCenter(
@@ -297,7 +450,7 @@ class _StoryPlayerState extends State<StoryPlayer> {
   Widget build(BuildContext context) {
     final strings = AppLocalizations.of(context);
     final detail = widget.onBack != null;
-    final real = _canLoadVideo(widget);
+    final real = _canLoadVideo;
     final controller = _video.controller;
     final videoSize = controller?.value.size ?? Size.zero;
     final insets = MediaQuery.viewPaddingOf(context);
@@ -339,7 +492,7 @@ class _StoryPlayerState extends State<StoryPlayer> {
             saved: widget.saved,
             onSaved: widget.onToggleSaved,
             onEpisodes: _episodeAction,
-            onNext: widget.onNext,
+            onNext: _nextStory,
           );
           final info = _StoryInfo(
             title: widget.story.title,
@@ -358,9 +511,7 @@ class _StoryPlayerState extends State<StoryPlayer> {
             onVerticalDragUpdate: (details) {
               _dragEnd = details.globalPosition.dy;
             },
-            onVerticalDragEnd: (_) {
-              if (_dragStart - _dragEnd > 80) widget.onNext();
-            },
+            onVerticalDragEnd: (_) => _handleVerticalSwipe(),
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -826,15 +977,10 @@ class _EpisodeBadge extends StatelessWidget {
 }
 
 class _EpisodeSheet extends StatelessWidget {
-  const _EpisodeSheet({
-    required this.story,
-    required this.episode,
-    required this.unlocked,
-  });
+  const _EpisodeSheet({required this.story, required this.episode});
 
   final Story story;
   final int episode;
-  final Set<int> unlocked;
 
   void _selectEpisode(BuildContext context, int number) {
     if (ModalRoute.of(context)?.isCurrent == true) {
@@ -854,7 +1000,6 @@ class _EpisodeSheet extends StatelessWidget {
     final availableBackground = palette.dark
         ? palette.control
         : const Color(0xfff1f3ef);
-    final lockedBackground = palette.dark ? night : availableBackground;
 
     return SafeArea(
       top: false,
@@ -902,11 +1047,8 @@ class _EpisodeSheet extends StatelessWidget {
                   itemBuilder: (context, index) {
                     final number = index + 1;
                     final current = number == episode;
-                    final locked = _episodeLocked(number, unlocked);
                     return Semantics(
-                      label: locked
-                          ? strings.playerLockedEpisodeCell(number)
-                          : strings.playerEpisodeCell(number),
+                      label: strings.playerEpisodeCell(number),
                       button: true,
                       selected: current,
                       excludeSemantics: true,
@@ -914,8 +1056,6 @@ class _EpisodeSheet extends StatelessWidget {
                       child: Material(
                         color: current
                             ? selectedBackground
-                            : locked
-                            ? lockedBackground
                             : availableBackground,
                         borderRadius: BorderRadius.circular(8),
                         child: InkWell(
@@ -925,14 +1065,10 @@ class _EpisodeSheet extends StatelessWidget {
                             child: FittedBox(
                               fit: BoxFit.scaleDown,
                               child: Text(
-                                '${_episodeNumber(number)}${locked ? ' ·' : ''}',
+                                _episodeNumber(number),
                                 maxLines: 1,
                                 style: TextStyle(
-                                  color: current
-                                      ? selectedText
-                                      : locked
-                                      ? palette.muted
-                                      : palette.text,
+                                  color: current ? selectedText : palette.text,
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -946,20 +1082,12 @@ class _EpisodeSheet extends StatelessWidget {
                 );
               },
             ),
-            const SizedBox(height: 20),
-            Text(
-              strings.playerFreeEpisodes(firstAdEpisode - 1, firstAdEpisode),
-              style: bodyStyle,
-            ),
           ],
         ),
       ),
     );
   }
 }
-
-bool _episodeLocked(int episode, Set<int> unlocked) =>
-    episode >= firstAdEpisode && !unlocked.contains(episode);
 
 TextStyle _sheetBodyStyle(Palette palette) =>
     TextStyle(color: palette.muted, fontSize: 12, height: 1.35);
@@ -1017,43 +1145,46 @@ class _SheetHeading extends StatelessWidget {
   }
 }
 
-class _UnlockSheet extends StatefulWidget {
-  const _UnlockSheet({required this.episode, required this.showRewardedAd});
+class _UnlockPrompt extends StatefulWidget {
+  const _UnlockPrompt({
+    required this.episode,
+    required this.unlock,
+    this.reward,
+  });
 
   final int episode;
-  final ShowRewardedAd showRewardedAd;
+  final Future<int> Function() unlock;
+  final EpisodeUnlockDecision? reward;
 
   @override
-  State<_UnlockSheet> createState() => _UnlockSheetState();
+  State<_UnlockPrompt> createState() => _UnlockPromptState();
 }
 
-class _UnlockSheetState extends State<_UnlockSheet> {
-  bool _showing = false;
+class _UnlockPromptState extends State<_UnlockPrompt> {
+  bool _busy = false;
   bool _failed = false;
 
-  Future<void> _watchAd() async {
-    if (_showing) return;
+  Future<void> _submit() async {
+    if (_busy) return;
     setState(() {
-      _showing = true;
+      _busy = true;
       _failed = false;
     });
 
-    var result = RewardedAdResult.incomplete;
     try {
-      result = await widget.showRewardedAd();
+      final count = await widget.unlock();
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.of(context).pop(count);
+        return;
+      }
     } catch (_) {
-      // Only explicit loading failures can unlock without a completion.
+      // Keep the prompt available for a retry.
     }
     if (!mounted) return;
-    if (result != RewardedAdResult.incomplete &&
-        ModalRoute.of(context)?.isCurrent == true) {
-      Navigator.of(context).pop(true);
-    } else {
-      setState(() {
-        _showing = false;
-        _failed = true;
-      });
-    }
+    setState(() {
+      _busy = false;
+      _failed = true;
+    });
   }
 
   @override
@@ -1064,8 +1195,56 @@ class _UnlockSheetState extends State<_UnlockSheet> {
     final errorStyle = bodyStyle.copyWith(
       color: Theme.of(context).colorScheme.error,
     );
+    final error = Semantics(
+      liveRegion: true,
+      child: Text(
+        strings.playerUnlockFailed,
+        textAlign: TextAlign.center,
+        style: errorStyle,
+      ),
+    );
+    final title = strings.playerUnlockEpisode(_episodeNumber(widget.episode));
+    if (widget.reward case final reward?) {
+      return PopScope(
+        canPop: !_busy,
+        child: AlertDialog(
+          scrollable: true,
+          backgroundColor: palette.surface,
+          icon: Icon(Icons.card_giftcard_rounded, color: palette.accent),
+          title: Text(title, textAlign: TextAlign.center),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 12,
+            children: [
+              if (reward.rewardAmount case final amount?)
+                Text(
+                  amount,
+                  textAlign: TextAlign.center,
+                  style: heading(34).copyWith(color: palette.text),
+                ),
+              if (_busy)
+                CircularProgressIndicator(
+                  semanticsLabel: strings.playerUnlockingEpisode,
+                ),
+              if (_failed) error,
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: _busy ? null : _submit,
+              child: Text(reward.cancelLabel ?? strings.playerCancelReward),
+            ),
+            FilledButton(
+              onPressed: _busy ? null : _submit,
+              child: Text(reward.claimLabel ?? strings.playerClaimReward),
+            ),
+          ],
+        ),
+      );
+    }
+
     return PopScope(
-      canPop: !_showing,
+      canPop: !_busy,
       child: SafeArea(
         top: false,
         child: SingleChildScrollView(
@@ -1075,9 +1254,7 @@ class _UnlockSheetState extends State<_UnlockSheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _SheetHeading(
-                title: strings.playerUnlockEpisode(
-                  _episodeNumber(widget.episode),
-                ),
+                title: title,
                 leading: DecoratedBox(
                   decoration: BoxDecoration(
                     color: palette.control,
@@ -1091,12 +1268,12 @@ class _UnlockSheetState extends State<_UnlockSheet> {
                     ),
                   ),
                 ),
-                showClose: !_showing,
+                showClose: !_busy,
               ),
               const SizedBox(height: 18),
               ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 52),
-                child: _showing
+                child: _busy
                     ? Semantics(
                         liveRegion: true,
                         child: DecoratedBox(
@@ -1133,7 +1310,7 @@ class _UnlockSheetState extends State<_UnlockSheet> {
                       )
                     : PrimaryButton(
                         strings.playerWatchAdToUnlock,
-                        _watchAd,
+                        _submit,
                         icon: Icons.play_arrow_rounded,
                         wide: true,
                       ),
@@ -1144,17 +1321,7 @@ class _UnlockSheetState extends State<_UnlockSheet> {
                 textAlign: TextAlign.center,
                 style: bodyStyle,
               ),
-              if (_failed) ...[
-                const SizedBox(height: 12),
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    strings.playerAdUnavailable,
-                    textAlign: TextAlign.center,
-                    style: errorStyle,
-                  ),
-                ),
-              ],
+              if (_failed) ...[const SizedBox(height: 12), error],
             ],
           ),
         ),

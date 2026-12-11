@@ -17,6 +17,12 @@ class AppLocalizationsTr extends AppLocalizations {
   String get navigationRecommend => 'Sana özel';
 
   @override
+  String get navigationRewards => 'Ödüller';
+
+  @override
+  String get rewardsBalance => 'Bakiye';
+
+  @override
   String get navigationProfile => 'Profil';
 
   @override
@@ -40,11 +46,6 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get catalogLoadMore => 'Daha fazla yükle';
-
-  @override
-  String libraryEpisodeSelected(int episode) {
-    return '$episode. bölüm seçildi';
-  }
 
   @override
   String get libraryEpisodeUnlocked => 'Bölümün kilidi açıldı';
@@ -212,16 +213,6 @@ class AppLocalizationsTr extends AppLocalizations {
   }
 
   @override
-  String playerLockedEpisodeCell(int episode) {
-    return '$episode. bölüm, kilitli';
-  }
-
-  @override
-  String playerFreeEpisodes(int freeEpisodes, int firstAdEpisode) {
-    return '1–$freeEpisodes. bölümler ücretsiz. $firstAdEpisode. bölümden itibaren her bölümün kilidini açmak için reklam izle.';
-  }
-
-  @override
   String get playerClose => 'Kapat';
 
   @override
@@ -240,8 +231,16 @@ class AppLocalizationsTr extends AppLocalizations {
   String get playerWatchAdToUnlock => 'Kilidi açmak için reklam izle';
 
   @override
-  String get playerAdUnavailable =>
-      'Reklam oynatılamadı veya bitmeden kapatıldı. Tekrar dene.';
+  String get playerUnlockFailed => 'Bu bölümün kilidi açılamadı. Tekrar dene.';
+
+  @override
+  String get playerUnlockingEpisode => 'Bölümün kilidi açılıyor…';
+
+  @override
+  String get playerClaimReward => 'Al';
+
+  @override
+  String get playerCancelReward => 'İptal';
 
   @override
   String get profileSpace => 'SENİN ALANIN';

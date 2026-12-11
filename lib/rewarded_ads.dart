@@ -13,9 +13,7 @@ import 'package:secmtp_sdk/at_rewarded_response.dart';
 
 import 'startup_configuration.dart';
 
-enum RewardedAdResult { completed, loadFailed, incomplete }
-
-typedef ShowRewardedAd = Future<RewardedAdResult> Function();
+typedef ShowRewardedAd = Future<Map<String, Object?>> Function();
 typedef AdEventReporter =
     void Function(String event, String action, Map<String, Object?> context);
 
@@ -57,8 +55,8 @@ class TopOnRewardedAds {
   bool _initialized = false;
   bool _busy = false;
 
-  Future<RewardedAdResult> show() async {
-    if (kIsWeb || _busy) return RewardedAdResult.incomplete;
+  Future<Map<String, Object?>> show() async {
+    if (kIsWeb || _busy) return const {};
     final platform = defaultTargetPlatform;
     final config = switch (platform) {
       TargetPlatform.iOS => _ios,
@@ -66,7 +64,7 @@ class TopOnRewardedAds {
       _ => null,
     };
     if (config == null || config.appId.isEmpty || config.appKey.isEmpty) {
-      return RewardedAdResult.incomplete;
+      return const {};
     }
 
     _busy = true;
@@ -74,7 +72,7 @@ class TopOnRewardedAds {
       final startup = await _startupConfiguration;
       final rewarded = startup.rewardedPlacement ?? config.rewarded;
       final interstitial = startup.interstitialPlacement ?? config.interstitial;
-      if (rewarded == interstitial) return RewardedAdResult.incomplete;
+      if (rewarded == interstitial) return const {};
 
       if (!_initialized) {
         final sdk = ATInitManger;
@@ -87,7 +85,7 @@ class TopOnRewardedAds {
             .initSDK(appidStr: config.appId, appidkeyStr: config.appKey)
             .timeout(_setupTimeout);
         if (platform == TargetPlatform.iOS && result != 'succeed') {
-          return RewardedAdResult.incomplete;
+          return const {};
         }
         if (platform == TargetPlatform.android) {
           await sdk.start().timeout(_setupTimeout);
@@ -96,13 +94,13 @@ class TopOnRewardedAds {
       }
       return await _showMix(rewarded, interstitial);
     } catch (_) {
-      return RewardedAdResult.incomplete;
+      return const {};
     } finally {
       _busy = false;
     }
   }
 
-  Future<RewardedAdResult> _showMix(
+  Future<Map<String, Object?>> _showMix(
     String rewarded,
     String interstitial,
   ) async {
@@ -116,7 +114,7 @@ class TopOnRewardedAds {
       final ready = (await Future.wait(
         candidates.map((ad) => ad.prepare()),
       )).whereType<_AdCandidate>().toList();
-      if (ready.isEmpty) return RewardedAdResult.loadFailed;
+      if (ready.isEmpty) return const {};
       if (ready.length == 1) return await ready.single.display();
 
       String? placement;
@@ -127,10 +125,10 @@ class TopOnRewardedAds {
             })
             .timeout(_loadTimeout);
       } catch (_) {
-        return RewardedAdResult.incomplete;
+        return const {};
       }
       if (placement != rewarded && placement != interstitial) {
-        return RewardedAdResult.incomplete;
+        return const {};
       }
       final winner = ready.firstWhere((ad) => ad.placement == placement);
       _onEvent?.call('MixBidding', 'show', {
@@ -204,12 +202,12 @@ class _AdCandidate {
   final AdEventReporter? _onEvent;
   final _clock = Stopwatch()..start();
   final _loaded = Completer<bool>();
-  final _closed = Completer<bool>();
+  final _closed = Completer<Map<String, Object?>>();
   late final String _session = _createSession();
   StreamSubscription<Object?>? _events;
   bool _loading = false;
   bool _presenting = false;
-  bool _shown = false;
+  Map<String, Object?> _shownInfo = const {};
   bool _rewarded = false;
   bool _active = true;
 
@@ -256,7 +254,7 @@ class _AdCandidate {
     return _loaded.future;
   }
 
-  Future<RewardedAdResult> display() async {
+  Future<Map<String, Object?>> display() async {
     _presenting = true;
     final shown = _isRewarded
         ? ATRewardedManager.showRewardedVideoWithShowConfig(
@@ -275,14 +273,13 @@ class _AdCandidate {
         onError: (Object error) => _failShow({}, error.toString()),
       ),
     );
-    final completed = await _closed.future.timeout(
+    return _closed.future.timeout(
       _showTimeout,
       onTimeout: () {
         _failShow({}, 'Ad display timed out.');
-        return false;
+        return _closed.future;
       },
     );
-    return completed ? RewardedAdResult.completed : RewardedAdResult.incomplete;
   }
 
   void _rewardedCallback(ATRewardResponse event) {
@@ -345,7 +342,7 @@ class _AdCandidate {
     }
     switch (signal) {
       case _AdSignal.shown:
-        _shown = true;
+        _shownInfo = _adInfo(extra);
         _report(
           _isRewarded ? 'onRewardedVideoAdPlayStart' : 'onInterstitialAdShow',
           extra,
@@ -373,7 +370,7 @@ class _AdCandidate {
           _isRewarded ? 'onRewardedVideoAdClosed' : 'onInterstitialAdClose',
           extra,
         );
-        _closed.complete(_isRewarded ? _rewarded : _shown);
+        _closed.complete({..._shownInfo, ..._adInfo(extra)});
       case _AdSignal.showFailed:
         _failShow(extra, message, sdkCallback: true);
       case _AdSignal.loaded:
@@ -401,12 +398,10 @@ class _AdCandidate {
       extra,
       error: error,
     );
-    _closed.complete(false);
+    _closed.complete({..._shownInfo, ..._adInfo(extra)});
   }
 
-  void _report(String event, Map extra, {String? action, String? error}) {
-    final callback = _onEvent;
-    if (callback == null) return;
+  Map<String, Object?> _adInfo(Map extra) {
     final info = <String, Object?>{
       'adunit_id': placement,
       'adunit_format': format.label,
@@ -420,8 +415,14 @@ class _AdCandidate {
     if (extra['ext_info'] case {'NetworkName': final String name}) {
       info['sdk'] = name;
     }
+    return info;
+  }
+
+  void _report(String event, Map extra, {String? action, String? error}) {
+    final callback = _onEvent;
+    if (callback == null) return;
     callback(event, action ?? format.reportAction, {
-      'info': jsonEncode(info),
+      'info': jsonEncode(_adInfo(extra)),
       'session': _session,
       'clock': _clock.elapsedMilliseconds / 1000,
       if (error != null && error.isNotEmpty) 'error': error,

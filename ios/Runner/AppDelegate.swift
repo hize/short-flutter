@@ -1,5 +1,6 @@
 import AnyThinkSDK
 import Flutter
+import StoreKit
 import UIKit
 
 @main
@@ -22,6 +23,23 @@ import UIKit
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     let messenger = engineBridge.applicationRegistrar.messenger()
+    let reviewChannel = FlutterMethodChannel(name: "shortflick/review", binaryMessenger: messenger)
+    reviewChannel.setMethodCallHandler { call, result in
+      guard call.method == "rate" || call.method == "review" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      if call.method == "review",
+         let id = call.arguments as? String, !id.isEmpty, id.allSatisfy(\.isNumber),
+         let url = URL(string: "https://apps.apple.com/app/id\(id)?action=write-review") {
+        UIApplication.shared.open(url)
+      } else if let scene = UIApplication.shared.connectedScenes
+        .compactMap({ $0 as? UIWindowScene })
+        .first(where: { $0.activationState == .foregroundActive }) {
+        SKStoreReviewController.requestReview(in: scene)
+      }
+      result(nil)
+    }
     lifecycleChannel = FlutterMethodChannel(
       name: "shortflick/lifecycle",
       binaryMessenger: messenger

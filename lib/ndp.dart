@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:pointycastle/export.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -39,6 +40,8 @@ class NdpHttpException extends HttpException {
 }
 
 class NdpClient {
+  static final origin = Uri.https(_host);
+
   NdpClient(this._preferences, {AppLanguage Function()? selectedLanguage})
     : _selectedLanguage = selectedLanguage;
 
@@ -50,6 +53,12 @@ class NdpClient {
   AppLanguage get language => _selectedLanguage?.call() ?? AppLanguage.english;
 
   Future<Map<String, dynamic>> get(
+    String path,
+    Map<String, String> query, {
+    AppLanguage? language,
+  }) async => _responseObject(await getJson(path, query, language: language));
+
+  Future<Object?> getJson(
     String path,
     Map<String, String> query, {
     AppLanguage? language,
@@ -79,27 +88,46 @@ class NdpClient {
         cipher.encodeForUrl(metadata),
         iv,
       ).timeout(_timeout);
-      final decoded = jsonDecode(ndpEnabled ? cipher.decrypt(text) : text);
-      if (decoded is Map<String, dynamic>) return decoded;
-      throw const FormatException('Expected a catalog response object.');
+      return text.trim().isEmpty
+          ? null
+          : jsonDecode(ndpEnabled ? cipher.decrypt(text) : text);
     } finally {
       client.close(force: true);
     }
   }
 
-  Future<Map<String, dynamic>> redeemRewards(
-    Map<String, Object?> payload,
-  ) async {
-    final json = jsonEncode(payload);
+  Future<Map<String, dynamic>> redeemRewards(Map<String, Object?> payload) =>
+      post(_redeemRewardsPath, payload);
+
+  Future<Map<String, dynamic>> post(
+    String path,
+    Map<String, Object?> payload, {
+    bool formWithoutNdp = false,
+  }) async => _responseObject(
+    await postJson(path, payload, formWithoutNdp: formWithoutNdp),
+  );
+
+  Future<Object?> postJson(
+    String path,
+    Object payload, {
+    bool formWithoutNdp = false,
+  }) async {
+    if (!path.startsWith('/') || path.startsWith('//')) {
+      throw ArgumentError.value(path, 'path', 'Use an absolute API path.');
+    }
+    final form = formWithoutNdp && !ndpEnabled;
+    final encoded = form
+        ? Uri(queryParameters: payload as Map<String, Object?>).query
+        : jsonEncode(payload);
     final language = _selectedLanguage?.call() ?? AppLanguage.english;
     final uuid = await _installationId;
     final iv = _sessionIv();
     final cipher = _NdpCipher(uuid, iv);
     final metadata = jsonEncode(_metadata(uuid, language));
     final uri = ndpEnabled
-        ? Uri.parse('https://$_host/${cipher.encodeForUrl(_redeemRewardsPath)}')
-        : Uri.https(_host, _redeemRewardsPath);
-    final body = utf8.encode(ndpEnabled ? cipher.encrypt(json) : json);
+        ? Uri.parse('https://$_host/${cipher.encodeForUrl(path)}')
+        : Uri.https(_host, path);
+    final body = utf8.encode(ndpEnabled ? cipher.encrypt(encoded) : encoded);
     final client = HttpClient()..connectionTimeout = _timeout;
 
     try {
@@ -110,23 +138,26 @@ class NdpClient {
         cipher.encodeForUrl(metadata),
         iv,
         body: body,
+        contentType: form
+            ? 'application/x-www-form-urlencoded; charset=utf-8'
+            : 'application/json; charset=utf-8',
       ).timeout(_timeout);
+      if (response.trim().isEmpty) return null;
       try {
-        final decoded = jsonDecode(
-          ndpEnabled ? cipher.decrypt(response) : response,
-        );
-        if (decoded is Map<String, dynamic>) return decoded;
+        return jsonDecode(ndpEnabled ? cipher.decrypt(response) : response);
       } on FormatException {
-        // Keep malformed response data out of error messages.
+        throw const FormatException('Invalid API response.');
       } on ArgumentError {
-        // An invalid encrypted response can also fail block decryption.
+        throw const FormatException('Invalid API response.');
       }
-      throw const FormatException(
-        'Expected a JSON object from the rewards API.',
-      );
     } finally {
       client.close(force: true);
     }
+  }
+
+  static Map<String, dynamic> _responseObject(Object? value) {
+    if (value is Map<String, dynamic>) return value;
+    throw const FormatException('Expected a JSON object from the API.');
   }
 
   Future<void> report(List<Map<String, Object?>> events) async {
@@ -218,7 +249,7 @@ class NdpClient {
       'ver': _version,
       'os': Platform.operatingSystem,
       'os-ver': osVersion ?? '',
-      'channel': Platform.isIOS ? 'apple' : 'google',
+      'channel': kDebugMode ? 'dev' : (Platform.isIOS ? 'apple' : 'google'),
       'language': language.code,
       'sub': region?.toLowerCase() ?? '',
     };

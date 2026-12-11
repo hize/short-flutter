@@ -11,6 +11,7 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  html: ^0.15.7
   intl: any
   pointycastle: ^4.0.0
   secmtp_sdk: 1.0.18

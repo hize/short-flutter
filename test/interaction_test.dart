@@ -6,12 +6,14 @@ import 'package:flutter/foundation.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:storyframe/app_language.dart';
 import 'package:storyframe/catalog.dart';
 import 'package:storyframe/design.dart';
 import 'package:storyframe/discover.dart';
+import 'package:storyframe/episode_api.dart';
 import 'package:storyframe/l10n/app_localizations.dart';
 import 'package:storyframe/legal_web_page.dart';
 import 'package:storyframe/library.dart';
@@ -22,17 +24,22 @@ import 'package:storyframe/reporting.dart';
 import 'package:storyframe/rewarded_ads.dart';
 import 'package:storyframe/startup_configuration.dart';
 import 'package:storyframe/story.dart';
+import 'package:storyframe/timer_actions_api.dart';
+// ignore: depend_on_referenced_packages
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 void main() {
   late SharedPreferences preferences;
   late Library library;
   late ShowRewardedAd showAd;
+  late _TestEpisodeApi episodeApi;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     preferences = await SharedPreferences.getInstance();
     library = Library(preferences);
-    showAd = () async => RewardedAdResult.completed;
+    showAd = () async => {'adunit_id': 'test-placement'};
+    episodeApi = _TestEpisodeApi();
   });
 
   tearDown(() => library.dispose());
@@ -55,12 +62,15 @@ void main() {
     Future<CatalogPage> Function(int)? feed,
     EpisodeUrlLoader? playback,
     AppReporting? reporting,
+    TimerActionsApi? timerApi,
     Future<StartupConfiguration>? startupConfiguration,
   }) => Storyframe(
     library: library,
     loadHome: home ?? (_) async => page(stories, cardItems: [stories.first]),
     loadFeed: feed ?? (_) async => page(stories),
     showRewardedAd: () => showAd(),
+    episodeApi: episodeApi,
+    timerActionsApi: timerApi,
     loadPlaybackUrl: playback,
     reporting: reporting,
     startupConfiguration: startupConfiguration,
@@ -80,6 +90,180 @@ void main() {
   }
 
   Finder startWatching() => find.bySemanticsLabel(RegExp(r'^Start watching,'));
+
+  testWidgets(
+    'detail swipes stay within the same series and check each episode',
+    (tester) async {
+      const short = Story('swipe-story', 'Two-part story', 'Drama', 2, '');
+      final requested = <(String, int)>[];
+      await start(
+        tester,
+        application: app(
+          library,
+          home: (_) async => page([short, stories[1]], cardItems: [short]),
+          playback: (story, episode) async {
+            requested.add((story.id, episode));
+            throw const FormatException('No video in this test.');
+          },
+        ),
+      );
+      await tap(tester, startWatching());
+
+      // Both ends of the series are inert, and a valid downward swipe checks
+      // access again even after the first episode was already authorized.
+      for (final (delta, badge) in [
+        (160.0, 'EPISODE 01'),
+        (-160.0, 'EPISODE 02'),
+        (-160.0, 'EPISODE 02'),
+        (160.0, 'EPISODE 01'),
+      ]) {
+        await tester.dragFrom(const Offset(180, 370), Offset(0, delta));
+        await tester.pumpAndSettle();
+        expect(find.text(badge), findsOneWidget);
+        expect(find.text(short.title), findsOneWidget);
+        expect(find.text(stories[1].title), findsNothing);
+      }
+      expect(episodeApi.checks, [(short.id, 1), (short.id, 2), (short.id, 1)]);
+      expect(requested, episodeApi.checks);
+      expect(library.episodeFor(short.id), 1);
+      await tester.pumpAndSettle(const Duration(seconds: 3));
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('swiping to an ad-gated episode waits for successful unlock', (
+    tester,
+  ) async {
+    episodeApi.decisionEpisode = 2;
+    await start(tester);
+    await tap(tester, startWatching());
+
+    await tester.dragFrom(const Offset(180, 370), const Offset(0, -160));
+    await tester.pumpAndSettle();
+    expect(find.text('Unlock episode 02'), findsOneWidget);
+    expect(library.episodeFor(stories.first.id), 1);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('EPISODE 01'), findsOneWidget);
+    expect(episodeApi.submissions.map((entry) => entry.episode), [1]);
+
+    await tester.dragFrom(const Offset(180, 370), const Offset(0, -160));
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('Watch ad to unlock'));
+    expect(find.text('EPISODE 02'), findsOneWidget);
+    expect(library.episodeFor(stories.first.id), 2);
+    expect(episodeApi.checks, [('demo:0', 1), ('demo:0', 2), ('demo:0', 2)]);
+    await tester.pumpAndSettle(const Duration(seconds: 3));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('first episode and repeat selection both ask the server', (
+    tester,
+  ) async {
+    episodeApi.decisionEpisode = 1;
+    final requested = <int>[];
+    await start(
+      tester,
+      application: app(
+        library,
+        playback: (_, episode) async {
+          requested.add(episode);
+          throw const FormatException('No video in this test.');
+        },
+      ),
+    );
+    await tap(tester, startWatching());
+    expect(episodeApi.checks, [('demo:0', 1)]);
+    expect(requested, isEmpty);
+    await tap(tester, find.text('Watch ad to unlock'));
+    expect(requested, [1]);
+    expect(library.unlockedFor('demo:0'), {1});
+
+    await tap(tester, find.text('All episodes'));
+    await tap(tester, find.bySemanticsLabel('Episode 1'));
+    expect(episodeApi.checks, [('demo:0', 1), ('demo:0', 1)]);
+    expect(find.text('Watch ad to unlock'), findsOneWidget);
+    await tap(tester, find.text('Watch ad to unlock'));
+    expect(episodeApi.submissions.map((entry) => entry.episode), [1, 1]);
+    await tester.pumpAndSettle(const Duration(seconds: 3));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Rewards loads tasks and reads the balance action on tap', (
+    tester,
+  ) async {
+    final timer = _TestTimerApi();
+    timer.info['task'] = const TimerPageInfo(
+      withdrawAction: TimerAction(TimerActionKind.redPacket, 'balance-packet'),
+    );
+    await start(
+      tester,
+      application: app(
+        library,
+        timerApi: timer,
+        startupConfiguration: Future.value(
+          StartupConfiguration.fromJson({
+            'tabs': [
+              {'key': 'home'},
+              {'key': 'task'},
+              {'key': 'my'},
+            ],
+          }),
+        ),
+      ),
+    );
+    await tap(tester, find.text('Rewards'));
+    expect(timer.scenes, ['drama_home', 'task']);
+    expect(timer.taskLoads, 1);
+    expect(find.text('25.50'), findsOneWidget);
+    expect(find.text('Daily task'), findsOneWidget);
+    expect(find.text('Watch a drama'), findsOneWidget);
+    expect(find.text('1/4'), findsOneWidget);
+    expect(
+      tester
+          .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+          .value,
+      .25,
+    );
+
+    await tap(tester, find.text('25.50'));
+    expect(timer.scenes.last, 'task');
+    expect(timer.packetReads, ['balance-packet']);
+    await tap(tester, find.text('Later'));
+    expect(timer.packetOpens.single.$1, 'balance-packet');
+    expect(timer.packetOpens.single.$2, isEmpty);
+    expect(find.text('1.25 claimed'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('1.25 claimed'), findsNothing);
+
+    await tap(tester, find.text('Go'));
+    expect(find.text('25.50'), findsNothing);
+    expect(timer.scenes.last, 'drama_home');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a page auto action opens a skip-dialog packet immediately', (
+    tester,
+  ) async {
+    final timer = _TestTimerApi()..skipPacketDialog = true;
+    timer.info['search'] = const TimerPageInfo(
+      autoAction: TimerAction(TimerActionKind.redPacket, 'search-packet'),
+    );
+    await start(tester, application: app(library, timerApi: timer));
+    await tap(tester, find.byTooltip('Search'));
+    expect(timer.scenes, ['drama_home', 'search']);
+    expect(timer.packetReads, ['search-packet']);
+    expect(timer.packetOpens.single.$1, 'search-packet');
+    expect(timer.packetOpens.single.$2, isEmpty);
+    expect(find.text('Later'), findsNothing);
+    expect(find.text('1.25 claimed'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('1.25 claimed'), findsNothing);
+    expect(timer.scenes, ['drama_home', 'search']);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   void expectDefaultNavigation({required bool visible}) {
     for (final label in ['Discover', 'Recommend', 'Profile']) {
@@ -278,7 +462,7 @@ void main() {
     await tap(tester, find.text('Para ti'));
     await tap(tester, find.text('Todos los episodios'));
     await tap(tester, find.text('Todos los episodios'));
-    await tap(tester, find.bySemanticsLabel('Episodio 7, bloqueado'));
+    await tap(tester, find.bySemanticsLabel('Episodio 7'));
     final unlock = find.text('Ver anuncio para desbloquear');
     expect(unlock, findsOneWidget);
     expect(Theme.of(tester.element(unlock)).brightness, Brightness.dark);
@@ -550,7 +734,7 @@ void main() {
     await tap(tester, find.text('Recommend'));
     await tap(tester, find.text('All episodes'));
     await tap(tester, find.text('All episodes'));
-    await tap(tester, find.bySemanticsLabel('Episode 7, locked'));
+    await tap(tester, find.bySemanticsLabel('Episode 7'));
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await tap(tester, find.bySemanticsLabel('Back'));
@@ -928,7 +1112,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(669, 951));
     await tester.pumpAndSettle();
     expect(find.text('YOUR STORY'), findsOneWidget);
-    await tap(tester, find.bySemanticsLabel('Episode 7, locked'));
+    await tap(tester, find.bySemanticsLabel('Episode 7'));
     await tester.binding.setSurfaceSize(const Size(951, 669));
     await tester.pumpAndSettle();
     await tap(tester, find.text('Watch ad to unlock'));
@@ -956,7 +1140,7 @@ void main() {
       await tap(tester, startWatching());
       expect(requested, [('demo:0', 1)]);
       await tap(tester, find.text('All episodes'));
-      final lockedEpisode = find.bySemanticsLabel('Episode 7, locked');
+      final lockedEpisode = find.bySemanticsLabel('Episode 7');
       await tester.ensureVisible(lockedEpisode);
       await tester.tap(lockedEpisode);
       await tester.pump();
@@ -964,10 +1148,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Unlock episode 07'), findsOneWidget);
       expect(requested, [('demo:0', 1)]);
-      showAd = () async => RewardedAdResult.loadFailed;
+      showAd = () async => throw StateError('Ad failed to load.');
       await tap(tester, find.text('Watch ad to unlock'));
       expect(requested, [('demo:0', 1), ('demo:0', 7)]);
-      expect(library.unlockedFor('demo:0'), {7});
+      expect(library.unlockedFor('demo:0'), {1, 7});
+      expect(episodeApi.submissions.last.ad, isEmpty);
       expect(find.byType(BottomSheet), findsNothing);
       await tester.binding.setSurfaceSize(const Size(669, 951));
       await tester.pumpAndSettle(const Duration(seconds: 3));
@@ -975,6 +1160,70 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  for (final showAdFirst in [false, true]) {
+    testWidgets('unlocks directly with showAd=$showAdFirst', (tester) async {
+      episodeApi.decision = EpisodeUnlockDecision(
+        showAd: showAdFirst,
+        style: EpisodeUnlockStyle.directAd,
+      );
+      var adCalls = 0;
+      showAd = () async {
+        adCalls++;
+        return {'rewardState': 0, 'adunit_id': 'test-placement'};
+      };
+
+      await start(tester);
+      await tap(tester, startWatching());
+      episodeApi.unlockCount = 2;
+      await tap(tester, find.text('All episodes'));
+      await tap(tester, find.bySemanticsLabel('Episode 7'));
+
+      expect(episodeApi.checks, [('demo:0', 1), ('demo:0', 7)]);
+      expect(adCalls, showAdFirst ? 1 : 0);
+      expect(episodeApi.submissions.last.ad, {
+        if (showAdFirst) ...{'rewardState': 0, 'adunit_id': 'test-placement'},
+      });
+      expect(find.text('Unlock episode 07'), findsNothing);
+      expect(find.text('EPISODE 07'), findsOneWidget);
+      expect(library.unlockedFor('demo:0'), {1, 7, 8});
+      await tester.pumpAndSettle(const Duration(seconds: 3));
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  for (final action in ['Claim test reward', 'Skip test reward']) {
+    testWidgets('reward prompt submits an unlock on $action', (tester) async {
+      episodeApi.decision = const EpisodeUnlockDecision(
+        showAd: true,
+        style: EpisodeUnlockStyle.reward,
+        rewardAmount: '0.25',
+        claimLabel: 'Claim test reward',
+        cancelLabel: 'Skip test reward',
+      );
+      var adCalls = 0;
+      showAd = () async {
+        adCalls++;
+        return const {};
+      };
+      await start(tester);
+      await tap(tester, startWatching());
+      await tap(tester, find.text('All episodes'));
+      await tap(tester, find.bySemanticsLabel('Episode 7'));
+
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('0.25'), findsOneWidget);
+      expect(episodeApi.submissions.map((request) => request.episode), [1]);
+      await tap(tester, find.text(action));
+
+      expect(episodeApi.submissions.last.ad, isEmpty);
+      expect(adCalls, 0);
+      expect(find.text('EPISODE 07'), findsOneWidget);
+      expect(library.unlockedFor('demo:0'), {1, 7});
+      await tester.pumpAndSettle(const Duration(seconds: 3));
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets('detail displays the latest selection before its video loads', (
     tester,
@@ -1142,6 +1391,75 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('fetches a fresh playback link after a media connection drops', (
+    tester,
+  ) async {
+    final previous = VideoPlayerPlatform.instance;
+    final videos = _TestVideos(
+      firstError: PlatformException(
+        code: 'VideoError',
+        message: 'The network connection was lost.',
+      ),
+    );
+    VideoPlayerPlatform.instance = videos;
+    addTearDown(() => VideoPlayerPlatform.instance = previous);
+    final requests = <int>[];
+    await start(
+      tester,
+      application: app(
+        library,
+        playback: (_, episode) async {
+          requests.add(episode);
+          return Uri.https('media.example.test', '/video.m3u8');
+        },
+      ),
+    );
+    await tap(tester, startWatching());
+
+    expect(requests, [1, 1]);
+    expect(episodeApi.checks, [('demo:0', 1)]);
+    expect(find.text('Retry playback'), findsNothing);
+    expect(videos.played, [1]);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('reports each completed detail and feed video once', (
+    tester,
+  ) async {
+    final previous = VideoPlayerPlatform.instance;
+    final videos = _TestVideos();
+    VideoPlayerPlatform.instance = videos;
+    addTearDown(() => VideoPlayerPlatform.instance = previous);
+    await start(
+      tester,
+      application: app(
+        library,
+        playback: (_, _) async => Uri.https('example.com', '/video.mp4'),
+      ),
+    );
+
+    await tap(tester, startWatching());
+    videos.finish(0);
+    videos.finish(0);
+    await tester.pumpAndSettle();
+    expect(episodeApi.completions, [
+      (id: 'demo:0', episode: 1, fromFeed: false),
+    ]);
+    expect(find.text('EPISODE 01'), findsOneWidget);
+
+    await tap(tester, find.bySemanticsLabel('Back'));
+    await tap(tester, find.text('Recommend'));
+    videos.finish(1);
+    videos.finish(1);
+    await tester.pumpAndSettle();
+    expect(episodeApi.completions, [
+      (id: 'demo:0', episode: 1, fromFeed: false),
+      (id: 'demo:0', episode: 1, fromFeed: true),
+    ]);
+    expect(find.text(stories[1].title), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('omits home categories and preserves title and genre search', (
     tester,
   ) async {
@@ -1193,21 +1511,21 @@ void main() {
     await tap(tester, find.bySemanticsLabel('Episode 6'));
     expect(find.text('EPISODE 06'), findsOneWidget);
     await tap(tester, find.text('All episodes'));
-    await tap(tester, find.bySemanticsLabel('Episode 7, locked'));
+    await tap(tester, find.bySemanticsLabel('Episode 7'));
     expect(find.text('Unlock episode 07'), findsOneWidget);
     expect(find.text('YOUR STORY'), findsNothing);
-    showAd = () async => RewardedAdResult.incomplete;
+    episodeApi.rejectUnlock = true;
     await tap(tester, find.text('Watch ad to unlock'));
     expect(find.text('Unlock episode 07'), findsOneWidget);
     expect(library.episodeFor(stories[0].id), 6);
-    expect(library.unlockedFor(stories[0].id), isEmpty);
+    expect(library.unlockedFor(stories[0].id), {1, 6});
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    showAd = () async => RewardedAdResult.completed;
+    episodeApi.rejectUnlock = false;
     expect(find.text('Unlock episode 07'), findsNothing);
     expect(find.text('YOUR STORY'), findsNothing);
     await tap(tester, find.text('All episodes'));
-    await tap(tester, find.bySemanticsLabel('Episode 7, locked'));
+    await tap(tester, find.bySemanticsLabel('Episode 7'));
     await tap(tester, find.text('Watch ad to unlock'));
     expect(find.text('YOUR STORY'), findsNothing);
     expect(find.text('EPISODE 07'), findsOneWidget);
@@ -1225,7 +1543,7 @@ void main() {
     final restored = Library(preferences);
     expect(restored.history, ['demo:1', 'demo:0']);
     expect(restored.saved, {'demo:0'});
-    expect(restored.unlockedFor('demo:0'), {7});
+    expect(restored.unlockedFor('demo:0'), {1, 6, 7});
     expect(restored.episodeFor('demo:0'), 7);
     restored.dispose();
     await tester.pumpAndSettle(const Duration(seconds: 3));
@@ -1311,9 +1629,8 @@ void main() {
     const accent = Color(0xffd8f15a);
     const selectedText = Color(0xff111a2c);
     const availableSurface = Color(0xff304052);
-    const lockedSurface = Color(0xff1b2939);
     final storyId = stories.first.id;
-    final number = firstAdEpisode.toString().padLeft(2, '0');
+    const number = '07';
 
     Color? textColor(Finder label) {
       final style = tester.widget<Text>(label).style;
@@ -1353,15 +1670,15 @@ void main() {
 
     final current = find.text('Current episode 1');
     final selected = episodeCell('Episode 1');
-    final locked = episodeCell('Episode $firstAdEpisode, locked');
+    final episode = episodeCell('Episode 7');
     expectSurface(current);
     expect(textColor(current), text);
     expect(tester.widget<Semantics>(selected).properties.selected, isTrue);
     expectEpisodeColors(selected, accent, selectedText);
     expectEpisodeColors(episodeCell('Episode 2'), availableSurface, text);
-    expectEpisodeColors(locked, lockedSurface, muted);
+    expectEpisodeColors(episode, availableSurface, text);
 
-    await tap(tester, locked);
+    await tap(tester, episode);
     final title = find.text('Unlock episode $number');
     final button = find.widgetWithText(FilledButton, 'Watch ad to unlock');
     final description = find.text(
@@ -1383,7 +1700,7 @@ void main() {
       accent,
     );
 
-    final ad = Completer<RewardedAdResult>();
+    final ad = Completer<Map<String, Object?>>();
     showAd = () => ad.future;
     await tester.tap(button);
     await tester.pump();
@@ -1392,25 +1709,28 @@ void main() {
     expect(textColor(pending), muted);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(button, findsNothing);
-    expect(library.unlockedFor(storyId), isEmpty);
+    expect(library.unlockedFor(storyId), {1});
 
-    ad.complete(RewardedAdResult.incomplete);
+    episodeApi.rejectUnlock = true;
+    ad.complete({'adunit_id': 'test-placement', 'rewardState': 0});
     await tester.pumpAndSettle();
-    final error = find.text(
-      'Ad unavailable or closed before completion. Try again.',
-    );
+    final error = find.text('Could not unlock this episode. Try again.');
     expectSurface(error);
     expect(textColor(error), Theme.of(tester.element(error)).colorScheme.error);
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(button, findsOneWidget);
     expect(library.episodeFor(storyId), 1);
-    expect(library.unlockedFor(storyId), isEmpty);
+    expect(library.unlockedFor(storyId), {1});
 
-    showAd = () async => RewardedAdResult.completed;
+    episodeApi.rejectUnlock = false;
     await tap(tester, button);
     expect(find.byType(BottomSheet), findsNothing);
     expect(find.text('EPISODE $number'), findsOneWidget);
-    expect(library.unlockedFor(storyId), {firstAdEpisode});
+    expect(library.unlockedFor(storyId), {1, 7});
+    expect(episodeApi.submissions.skip(1).map((request) => request.ad), [
+      {'adunit_id': 'test-placement', 'rewardState': 0},
+      {'adunit_id': 'test-placement', 'rewardState': 0},
+    ]);
     await tester.pumpAndSettle(const Duration(seconds: 3));
     await tester.pumpWidget(const SizedBox());
   });
@@ -1546,7 +1866,7 @@ void main() {
     },
   );
 
-  test('preserves the last formerly free episode in older stored data', () async {
+  test('keeps the old resume position without granting episode access', () async {
     await preferences.setString(
       'storyframe.library.v1',
       '{"current":0,"saved":[0],"history":[0],"episodes":{"0":8},"unlocked":{"1":[9]}}',
@@ -1555,9 +1875,163 @@ void main() {
     expect(restored.history, ['demo:0']);
     expect(restored.saved, {'demo:0'});
     expect(restored.episodeFor('demo:0'), 8);
-    expect(restored.isAvailable('demo:0', 7), isFalse);
-    expect(restored.isAvailable('demo:0', 8), isTrue);
-    expect(restored.isAvailable('demo:1', 9), isTrue);
+    expect(restored.previewEpisodeFor('demo:0'), 1);
+    expect(restored.unlockedFor('demo:0'), isEmpty);
+    expect(restored.unlockedFor('demo:1'), isEmpty);
     restored.dispose();
   });
+}
+
+class _TestEpisodeApi extends Fake implements EpisodeApi {
+  EpisodeUnlockDecision decision = const EpisodeUnlockDecision(
+    showAd: true,
+    style: EpisodeUnlockStyle.standard,
+  );
+  int decisionEpisode = 7;
+  bool rejectUnlock = false;
+  int unlockCount = 1;
+  final checks = <(String, int)>[];
+  final submissions = <({String id, int episode, Map<String, Object?> ad})>[];
+  final completions = <({String id, int episode, bool fromFeed})>[];
+
+  @override
+  Future<EpisodeUnlockDecision> tryUnlock(Story story, int episode) async {
+    checks.add((story.id, episode));
+
+    return episode == decisionEpisode
+        ? decision
+        : const EpisodeUnlockDecision(
+            showAd: false,
+            style: EpisodeUnlockStyle.standard,
+          );
+  }
+
+  @override
+  Future<int> unlock(Story story, int episode, Map<String, Object?> ad) async {
+    submissions.add((id: story.id, episode: episode, ad: ad));
+    if (rejectUnlock) throw const FormatException('Unlock rejected.');
+    return unlockCount;
+  }
+
+  @override
+  Future<void> reportCompleted(
+    Story story,
+    int episode, {
+    required bool fromFeed,
+  }) async {
+    completions.add((id: story.id, episode: episode, fromFeed: fromFeed));
+  }
+}
+
+class _TestTimerApi extends Fake implements TimerActionsApi {
+  int taskLoads = 0;
+  bool skipPacketDialog = false;
+  final info = <String, TimerPageInfo>{};
+  final scenes = <String>[];
+  final packetReads = <String>[];
+  final packetOpens = <(String, Map<String, Object?>)>[];
+
+  @override
+  Future<TimerPageInfo> pageInfo(String scene) async {
+    scenes.add(scene);
+    return info[scene] ?? const TimerPageInfo();
+  }
+
+  @override
+  Future<RewardsTasks> tasks() async {
+    taskLoads++;
+    return const RewardsTasks('25.50', [
+      RewardTask(
+        title: '<b>Daily task</b>',
+        description: 'Watch a <em>drama</em>',
+        progress: '1/4',
+        button: 'Go',
+        action: TimerAction(TimerActionKind.home),
+      ),
+    ]);
+  }
+
+  @override
+  Future<RedPacket?> readPacket(String id) async {
+    packetReads.add(id);
+    return RedPacket(
+      id: id,
+      style: 1,
+      skipDialog: skipPacketDialog,
+      title: 'Reward amount',
+      claim: 'Claim',
+      cancel: 'Later',
+    );
+  }
+
+  @override
+  Future<String?> openPacket(RedPacket packet, Map<String, Object?> ad) async {
+    packetOpens.add((packet.id, ad));
+    return '1.25 claimed';
+  }
+}
+
+class _TestVideos extends VideoPlayerPlatform {
+  _TestVideos({this.firstError});
+
+  final PlatformException? firstError;
+  final _events = <StreamController<VideoEvent>>[];
+  final played = <int>[];
+
+  void finish(int id) {
+    _events[id].add(VideoEvent(eventType: VideoEventType.completed));
+  }
+
+  @override
+  Future<int?> createWithOptions(VideoCreationOptions options) async {
+    final events = StreamController<VideoEvent>();
+    if (_events.isEmpty && firstError != null) {
+      events.addError(firstError!);
+    } else {
+      events.add(
+        VideoEvent(
+          eventType: VideoEventType.initialized,
+          duration: const Duration(seconds: 10),
+          size: const Size(720, 1280),
+        ),
+      );
+    }
+    _events.add(events);
+    return _events.length - 1;
+  }
+
+  @override
+  Stream<VideoEvent> videoEventsFor(int playerId) => _events[playerId].stream;
+
+  @override
+  Widget buildViewWithOptions(VideoViewOptions options) => const SizedBox();
+
+  @override
+  Future<void> init() async {}
+
+  @override
+  Future<void> dispose(int playerId) => _events[playerId].close();
+
+  @override
+  Future<void> play(int playerId) async {
+    played.add(playerId);
+  }
+
+  @override
+  Future<void> pause(int playerId) async {}
+
+  @override
+  Future<void> setLooping(int playerId, bool looping) async {}
+
+  @override
+  Future<void> setVolume(int playerId, double volume) async {}
+
+  @override
+  Future<void> setPlaybackSpeed(int playerId, double speed) async {}
+
+  @override
+  Future<void> seekTo(int playerId, Duration position) async {}
+
+  @override
+  Future<Duration> getPosition(int playerId) async => Duration.zero;
 }

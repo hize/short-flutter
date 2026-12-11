@@ -115,6 +115,18 @@ abstract class AppLocalizations {
   /// **'Recommend'**
   String get navigationRecommend;
 
+  /// No description provided for @navigationRewards.
+  ///
+  /// In en, this message translates to:
+  /// **'Rewards'**
+  String get navigationRewards;
+
+  /// No description provided for @rewardsBalance.
+  ///
+  /// In en, this message translates to:
+  /// **'Balance'**
+  String get rewardsBalance;
+
   /// No description provided for @navigationProfile.
   ///
   /// In en, this message translates to:
@@ -162,12 +174,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Load more'**
   String get catalogLoadMore;
-
-  /// No description provided for @libraryEpisodeSelected.
-  ///
-  /// In en, this message translates to:
-  /// **'Episode {episode} selected'**
-  String libraryEpisodeSelected(int episode);
 
   /// No description provided for @libraryEpisodeUnlocked.
   ///
@@ -433,18 +439,6 @@ abstract class AppLocalizations {
   /// **'Episode {episode}'**
   String playerEpisodeCell(int episode);
 
-  /// No description provided for @playerLockedEpisodeCell.
-  ///
-  /// In en, this message translates to:
-  /// **'Episode {episode}, locked'**
-  String playerLockedEpisodeCell(int episode);
-
-  /// No description provided for @playerFreeEpisodes.
-  ///
-  /// In en, this message translates to:
-  /// **'Episodes 1–{freeEpisodes} are free. Watch an ad to unlock each episode from {firstAdEpisode} onward.'**
-  String playerFreeEpisodes(int freeEpisodes, int firstAdEpisode);
-
   /// No description provided for @playerClose.
   ///
   /// In en, this message translates to:
@@ -475,11 +469,29 @@ abstract class AppLocalizations {
   /// **'Watch ad to unlock'**
   String get playerWatchAdToUnlock;
 
-  /// No description provided for @playerAdUnavailable.
+  /// No description provided for @playerUnlockFailed.
   ///
   /// In en, this message translates to:
-  /// **'Ad unavailable or closed before completion. Try again.'**
-  String get playerAdUnavailable;
+  /// **'Could not unlock this episode. Try again.'**
+  String get playerUnlockFailed;
+
+  /// No description provided for @playerUnlockingEpisode.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlocking episode…'**
+  String get playerUnlockingEpisode;
+
+  /// No description provided for @playerClaimReward.
+  ///
+  /// In en, this message translates to:
+  /// **'Claim'**
+  String get playerClaimReward;
+
+  /// No description provided for @playerCancelReward.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get playerCancelReward;
 
   /// No description provided for @profileSpace.
   ///

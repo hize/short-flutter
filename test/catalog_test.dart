@@ -315,6 +315,56 @@ void main() {
   });
 
   test(
+    'plays raw and URL-encoded links while preserving the signature',
+    () async {
+      const raw =
+          'https://media.example.test/第 2 集.m3u8?signature=a%2Fb%2Bc%3D&value=x%26y';
+      const encodedPath =
+          'https://media.example.test/%E7%AC%AC%202%20%E9%9B%86.m3u8'
+          '?signature=a%2Fb%2Bc%3D&value=x%26y';
+      for (final address in [
+        raw,
+        encodedPath,
+        Uri.encodeComponent(raw),
+        Uri.encodeQueryComponent(raw),
+        Uri.encodeComponent(encodedPath),
+        Uri.encodeQueryComponent(
+          raw.replaceFirst('https:', 'http:'),
+        ).replaceFirst('%2F%2F', '//'),
+      ]) {
+        final transport = _StubNdpClient(preferences, {
+          'items': [
+            {'id': series.id, 'pos': 2, 'originalVideoUrl': address},
+          ],
+        });
+
+        final video = await CatalogClient(transport).episodeUrl(series, 2);
+
+        expect(video.toString(), encodedPath, reason: address);
+        expect(video.queryParameters, {'signature': 'a/b+c=', 'value': 'x&y'});
+      }
+    },
+  );
+
+  test('rejects invalid and credentialed URLs after decoding', () async {
+    for (final address in [
+      'https%3A%2F%2Fmedia.example.test%2Fbad%GG',
+      Uri.encodeComponent('https://user:password@media.example.test/2.mp4'),
+      Uri.encodeComponent('ftp://media.example.test/2.mp4'),
+    ]) {
+      final transport = _StubNdpClient(preferences, {
+        'items': [
+          {'id': series.id, 'pos': 2, 'originalVideoUrl': address},
+        ],
+      });
+      await expectLater(
+        CatalogClient(transport).episodeUrl(series, 2),
+        throwsFormatException,
+      );
+    }
+  });
+
+  test(
     'episode detail retries a missing canonical ID using the origin ID',
     () async {
       for (final useNotFound in [true, false]) {

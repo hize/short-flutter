@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io' show SocketException;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
 enum EpisodeVideoStatus { loading, ready, failed }
@@ -30,23 +32,55 @@ class EpisodeVideo extends ChangeNotifier {
     _reportedCompletion = false;
     notifyListeners();
 
-    try {
-      final uri = await getUrl().timeout(_mediaTimeout);
-      if (request != _request) return;
-      if (uri.scheme != 'https' || uri.host.isEmpty) {
-        throw const FormatException('Invalid episode video address.');
+    for (var attempt = 0; attempt < 2; attempt++) {
+      var initializingMedia = false;
+      final elapsed = Stopwatch()..start();
+      try {
+        final uri = await getUrl().timeout(_mediaTimeout);
+        if (request != _request) return;
+        if (uri.scheme != 'https' || uri.host.isEmpty) {
+          throw const FormatException('Invalid episode video address.');
+        }
+        final player = VideoPlayerController.networkUrl(uri);
+        _player = player;
+        initializingMedia = true;
+        await player.initialize().timeout(_mediaTimeout);
+        if (request != _request) return;
+        player.addListener(_onVideoChanged);
+        _status = EpisodeVideoStatus.ready;
+        notifyListeners();
+        await _applyPlayback();
+        return;
+      } catch (error) {
+        if (request != _request) return;
+        if (kDebugMode) {
+          final stage = initializingMedia
+              ? 'media initialization'
+              : 'address lookup';
+          final reason = _isTransientLoadError(error)
+              ? 'transient network error'
+              : error.runtimeType.toString();
+          debugPrint(
+            'Episode playback $stage failed: $reason '
+            '(attempt ${attempt + 1}, ${elapsed.elapsedMilliseconds} ms)',
+          );
+        }
+        if (attempt == 0 && _isTransientLoadError(error)) {
+          _discardPlayer();
+          continue;
+        }
+        _fail();
+        return;
       }
-      final player = VideoPlayerController.networkUrl(uri);
-      _player = player;
-      player.addListener(_onVideoChanged);
-      await player.initialize().timeout(_mediaTimeout);
-      if (request != _request) return;
-      _status = EpisodeVideoStatus.ready;
-      notifyListeners();
-      await _applyPlayback();
-    } catch (_) {
-      if (request == _request) _fail();
     }
+  }
+
+  static bool _isTransientLoadError(Object error) {
+    if (error is TimeoutException || error is SocketException) return true;
+    if (error is! PlatformException || error.code != 'VideoError') return false;
+    final message = error.message?.toLowerCase() ?? '';
+    return message.contains('timed out') ||
+        message.contains('network connection was lost');
   }
 
   void setCovered(bool covered, {bool resume = true}) {
@@ -93,6 +127,9 @@ class EpisodeVideo extends ChangeNotifier {
     final value = _player?.value;
     if (value == null) return;
     if (value.hasError) {
+      if (kDebugMode) {
+        debugPrint('Episode playback failed after initialization.');
+      }
       _fail();
       return;
     }
@@ -101,7 +138,7 @@ class EpisodeVideo extends ChangeNotifier {
         !_reportedCompletion) {
       _reportedCompletion = true;
       _shouldPlay = false;
-      if (!_covered) onCompleted();
+      onCompleted();
     }
   }
 

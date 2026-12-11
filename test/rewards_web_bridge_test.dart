@@ -46,6 +46,70 @@ List<dynamic> _result(String script) {
 }
 
 void main() {
+  test(
+    'the wallet bridge replies to reads and forwards red-packet actions',
+    () async {
+      final requests = <(bool, String, String)>[];
+      final actions = <String>[];
+      final bridge = RewardsWebBridge(
+        page: Uri.https(
+          'api.shortplaylets.com',
+          '/html/hw/withdraw/vn/withdraw_ewallet.html',
+        ),
+        submit: (_) async => throw StateError('Legacy submit was called'),
+        timerRequest: (rating, method, path, _) async {
+          requests.add((rating, method, path));
+          return {
+            'data': {'money': 450000},
+          };
+        },
+        onAction: (action) => actions.add('${action.action}:${action.param0}'),
+        onClose: () => actions.add('closed'),
+      );
+      final replies = <List<dynamic>>[];
+      Future<void> send(Map<String, Object?> message) => bridge.receive(
+        _message(bridge, message),
+        evaluate: (script) async => replies.add(_result(script)),
+      );
+      await send({
+        'method': 'GET',
+        'url': 'overseas/users/money/info-v3',
+        'callbackId': 'cb_1',
+        'body': {'scene': 'h5'},
+      });
+      await send({'method': 'doAction', 'action': 'rateIA', 'param0': ''});
+      await send({'method': 'doAction', 'action': 'redpacket', 'param0': 804});
+      await send({'method': 'close'});
+      expect(requests, [(false, 'GET', 'overseas/users/money/info-v3')]);
+      expect(jsonDecode(replies.single[3] as String), {
+        'data': {'money': 450000},
+      });
+      expect(actions, ['redpacket:804', 'closed']);
+    },
+  );
+
+  test('only the trusted rating page receives native rating actions', () async {
+    for (final host in ['api.shortplaylets.com', 'other.example']) {
+      final actions = <String>[];
+      final bridge = RewardsWebBridge(
+        page: Uri.https(host, '/html/hw/rate/ios_rate_id.html'),
+        submit: (_) async => throw StateError('Legacy submit was called'),
+        timerRequest: (_, _, _, _) async => null,
+        onAction: (action) => actions.add(action.action),
+        onClose: () {},
+      );
+      await bridge.receive(
+        _message(bridge, {
+          'method': 'doAction',
+          'action': 'rateIA',
+          'param0': '',
+        }),
+        evaluate: (_) async {},
+      );
+      expect(actions, host == 'api.shortplaylets.com' ? ['rateia'] : isEmpty);
+    }
+  });
+
   test('only the captured HTTPS page, origin and fragment are trusted', () {
     final bridge = RewardsWebBridge(
       page: Uri.parse('$_pageUrl#amount=200'),

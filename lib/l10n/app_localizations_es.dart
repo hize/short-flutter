@@ -17,6 +17,12 @@ class AppLocalizationsEs extends AppLocalizations {
   String get navigationRecommend => 'Para ti';
 
   @override
+  String get navigationRewards => 'Recompensas';
+
+  @override
+  String get rewardsBalance => 'Saldo';
+
+  @override
   String get navigationProfile => 'Perfil';
 
   @override
@@ -41,11 +47,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get catalogLoadMore => 'Cargar más';
-
-  @override
-  String libraryEpisodeSelected(int episode) {
-    return 'Episodio $episode seleccionado';
-  }
 
   @override
   String get libraryEpisodeUnlocked => 'Episodio desbloqueado';
@@ -226,16 +227,6 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
-  String playerLockedEpisodeCell(int episode) {
-    return 'Episodio $episode, bloqueado';
-  }
-
-  @override
-  String playerFreeEpisodes(int freeEpisodes, int firstAdEpisode) {
-    return 'Los episodios 1–$freeEpisodes son gratis. Mira un anuncio para desbloquear cada episodio a partir del $firstAdEpisode.';
-  }
-
-  @override
   String get playerClose => 'Cerrar';
 
   @override
@@ -254,8 +245,17 @@ class AppLocalizationsEs extends AppLocalizations {
   String get playerWatchAdToUnlock => 'Ver anuncio para desbloquear';
 
   @override
-  String get playerAdUnavailable =>
-      'El anuncio no está disponible o se cerró antes de terminar. Inténtalo de nuevo.';
+  String get playerUnlockFailed =>
+      'No se pudo desbloquear este episodio. Inténtalo de nuevo.';
+
+  @override
+  String get playerUnlockingEpisode => 'Desbloqueando episodio…';
+
+  @override
+  String get playerClaimReward => 'Cobrar';
+
+  @override
+  String get playerCancelReward => 'Cancelar';
 
   @override
   String get profileSpace => 'TU ESPACIO';

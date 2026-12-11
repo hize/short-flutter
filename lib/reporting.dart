@@ -11,6 +11,8 @@ enum ReportingPage {
   home('home'),
   feed('feed'),
   settings('settings'),
+  language('language'),
+  task('task'),
   search('search'),
   playback('playback'),
   membership('membership'),
@@ -26,6 +28,15 @@ enum ReportingPage {
 
   const ReportingPage(this.wireName);
   final String wireName;
+
+  String get timerScene => switch (this) {
+    home => 'drama_home',
+    feed => 'dramaFeed',
+    settings => 'my',
+    playback => 'player',
+    watchHistory => 'dramaHistory',
+    _ => wireName,
+  };
 }
 
 enum _AppPhase { initial, foreground, background, detached }

@@ -13,6 +13,7 @@ import 'app_language.dart';
 import 'catalog.dart';
 import 'design.dart';
 import 'discover.dart';
+import 'episode_api.dart';
 import 'l10n/app_localizations.dart';
 import 'library.dart';
 import 'ndp.dart';
@@ -20,8 +21,11 @@ import 'player.dart';
 import 'profile.dart';
 import 'reporting.dart';
 import 'rewarded_ads.dart';
+import 'rewards_page.dart';
 import 'startup_configuration.dart';
 import 'story.dart';
+import 'timer_action_presenter.dart';
+import 'timer_actions_api.dart';
 
 typedef EpisodeUrlLoader = Future<Uri> Function(Story story, int episode);
 
@@ -50,6 +54,8 @@ Future<void> main() async {
       loadHome: (offset) => catalog.home(offset: offset),
       loadFeed: (offset) => catalog.feed(offset: offset),
       showRewardedAd: ads.show,
+      episodeApi: EpisodeApi(ndp),
+      timerActionsApi: TimerActionsApi(ndp),
       loadPlaybackUrl: catalog.episodeUrl,
       reporting: reporting,
       startupConfiguration: startupConfiguration,
@@ -64,6 +70,8 @@ class Storyframe extends StatefulWidget {
     required this.loadHome,
     required this.loadFeed,
     required this.showRewardedAd,
+    required this.episodeApi,
+    this.timerActionsApi,
     this.loadPlaybackUrl,
     this.reporting,
     this.startupConfiguration,
@@ -73,6 +81,8 @@ class Storyframe extends StatefulWidget {
   final Future<CatalogPage> Function(int offset) loadHome;
   final Future<CatalogPage> Function(int offset) loadFeed;
   final ShowRewardedAd showRewardedAd;
+  final EpisodeApi episodeApi;
+  final TimerActionsApi? timerActionsApi;
   final EpisodeUrlLoader? loadPlaybackUrl;
   final AppReporting? reporting;
   final Future<StartupConfiguration>? startupConfiguration;
@@ -84,15 +94,25 @@ class Storyframe extends StatefulWidget {
 class _StoryframeState extends State<Storyframe> {
   static const _nativeLifecycle = MethodChannel('shortflick/lifecycle');
   _ReportingNavigation? _reportingNavigation;
+  TimerActionPresenter? _timerActions;
+  final _shellKey = GlobalKey<_ShellState>();
   AppLifecycleListener? _lifecycle;
 
   @override
   void initState() {
     super.initState();
     final reporting = widget.reporting;
+    if (widget.timerActionsApi case final api?) {
+      _timerActions = TimerActionPresenter(api, widget.showRewardedAd, () {
+        _shellKey.currentState?._switchTab(AppTab.discover);
+        _reportingNavigation?.navigator?.popUntil((route) => route.isFirst);
+      });
+    }
+    if (reporting != null || _timerActions != null) {
+      _reportingNavigation = _ReportingNavigation(reporting, _pageEntered);
+    }
     if (reporting == null) return;
     reporting.start();
-    _reportingNavigation = _ReportingNavigation(reporting);
     _lifecycle = AppLifecycleListener(
       onStateChange: reporting.lifecycleChanged,
     );
@@ -102,6 +122,18 @@ class _StoryframeState extends State<Storyframe> {
         await reporting.settle();
       }
     });
+  }
+
+  void _pageEntered(ReportingPage page, bool Function() isCurrent) {
+    final actions = _timerActions;
+    if (actions == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final context = _reportingNavigation?.navigator?.overlay?.context;
+      if (mounted && context != null) {
+        unawaited(actions.enter(context, page.timerScene, isCurrent));
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   @override
@@ -129,11 +161,14 @@ class _StoryframeState extends State<Storyframe> {
       themeAnimationDuration: Duration.zero,
       navigatorObservers: [?_reportingNavigation],
       home: _Shell(
+        key: _shellKey,
         library: widget.library,
         language: widget.library.language,
         loadHome: widget.loadHome,
         loadFeed: widget.loadFeed,
         showRewardedAd: widget.showRewardedAd,
+        episodeApi: widget.episodeApi,
+        timerActions: _timerActions,
         loadPlaybackUrl: widget.loadPlaybackUrl,
         reportingNavigation: _reportingNavigation,
         startupConfiguration: widget.startupConfiguration,
@@ -238,16 +273,20 @@ class _StoryframeState extends State<Storyframe> {
 }
 
 class _ReportingNavigation extends NavigatorObserver {
-  _ReportingNavigation(this.reporting);
+  _ReportingNavigation(this.reporting, this.onPage);
 
-  final AppReporting reporting;
+  final AppReporting? reporting;
+  final void Function(ReportingPage, bool Function()) onPage;
   ReportingPage _rootPage = ReportingPage.home;
   Route<dynamic>? _top;
+  (Route<dynamic>, ReportingPage)? _visiblePage;
+  int _visit = 0;
 
   void showRoot(ReportingPage page) {
     _rootPage = page;
-    if (_top?.settings.name == Navigator.defaultRouteName) {
-      reporting.pageEntered(page);
+    if (_top case final route?
+        when route.settings.name == Navigator.defaultRouteName) {
+      _enter(route, page);
     }
   }
 
@@ -256,15 +295,24 @@ class _ReportingNavigation extends NavigatorObserver {
     _top = topRoute;
     final name = topRoute.settings.name;
     if (name == Navigator.defaultRouteName) {
-      reporting.pageEntered(_rootPage);
+      _enter(topRoute, _rootPage);
       return;
     }
     for (final page in ReportingPage.values) {
       if (name == page.name) {
-        reporting.pageEntered(page);
+        _enter(topRoute, page);
         return;
       }
     }
+  }
+
+  void _enter(Route<dynamic> route, ReportingPage page) {
+    final entry = (route, page);
+    if (_visiblePage == entry) return;
+    _visiblePage = entry;
+    final visit = ++_visit;
+    reporting?.pageEntered(page);
+    onPage(page, () => _visit == visit && route.isCurrent);
   }
 }
 
@@ -288,11 +336,14 @@ class _CatalogSection {
 
 class _Shell extends StatefulWidget {
   const _Shell({
+    super.key,
     required this.library,
     required this.language,
     required this.loadHome,
     required this.loadFeed,
     required this.showRewardedAd,
+    required this.episodeApi,
+    this.timerActions,
     this.loadPlaybackUrl,
     this.reportingNavigation,
     this.startupConfiguration,
@@ -302,6 +353,8 @@ class _Shell extends StatefulWidget {
   final Future<CatalogPage> Function(int offset) loadHome;
   final Future<CatalogPage> Function(int offset) loadFeed;
   final ShowRewardedAd showRewardedAd;
+  final EpisodeApi episodeApi;
+  final TimerActionPresenter? timerActions;
   final EpisodeUrlLoader? loadPlaybackUrl;
   final _ReportingNavigation? reportingNavigation;
   final Future<StartupConfiguration>? startupConfiguration;
@@ -456,12 +509,13 @@ class _ShellState extends State<_Shell> {
             ProfilePage.history => ReportingPage.watchHistory,
             ProfilePage.saved => ReportingPage.myList,
             ProfilePage.plus => ReportingPage.membership,
-            ProfilePage.language => ReportingPage.settings,
+            ProfilePage.language => ReportingPage.language,
             ProfilePage.feedback => ReportingPage.feedback,
             ProfilePage.about => ReportingPage.about,
             null => switch (_tab) {
               AppTab.discover => ReportingPage.home,
               AppTab.watch => ReportingPage.feed,
+              AppTab.rewards => ReportingPage.task,
               AppTab.profile => ReportingPage.settings,
             },
           };
@@ -525,6 +579,7 @@ class _ShellState extends State<_Shell> {
           library: widget.library,
           initialStory: story,
           showRewardedAd: widget.showRewardedAd,
+          episodeApi: widget.episodeApi,
           loadPlaybackUrl: widget.loadPlaybackUrl,
           findNext: (current) => _nextStory(fromFeed ? _feed : _home, current),
           onChanged: fromFeed ? _showFeedStory : null,
@@ -602,6 +657,7 @@ class _ShellState extends State<_Shell> {
           library: library,
           story: story,
           showRewardedAd: widget.showRewardedAd,
+          episodeApi: widget.episodeApi,
           loadPlaybackUrl: widget.loadPlaybackUrl,
           playbackActive: !_feedCovered,
           onNext: _advanceFeed,
@@ -625,6 +681,20 @@ class _ShellState extends State<_Shell> {
         onBack: _closePage,
         footer: _catalogFooter(_home, moreLabel: strings.catalogSearchMore),
       );
+    } else if (_tab == AppTab.rewards) {
+      final actions = widget.timerActions;
+      bool isCurrent() =>
+          mounted &&
+          _tab == AppTab.rewards &&
+          ModalRoute.of(context)?.isCurrent == true;
+      body = actions == null
+          ? const SizedBox.shrink()
+          : RewardsPage(
+              key: ValueKey(widget.language),
+              load: actions.api.tasks,
+              onBalance: () => actions.withdraw(context, isCurrent),
+              onTask: (action) => actions.run(context, action, isCurrent),
+            );
     } else if (_tab == AppTab.profile) {
       body = Profile(library: library, onPage: _showProfilePage);
     } else {
@@ -769,6 +839,11 @@ class _NavigationBar extends StatelessWidget {
           Icons.play_circle_outline_rounded,
           strings.navigationRecommend,
         ),
+        AppTab.rewards => (
+          tab,
+          Icons.redeem_outlined,
+          strings.navigationRewards,
+        ),
         AppTab.profile => (
           tab,
           Icons.account_circle_outlined,
@@ -859,6 +934,7 @@ class _DetailPlayback extends StatefulWidget {
     required this.library,
     required this.initialStory,
     required this.showRewardedAd,
+    required this.episodeApi,
     this.loadPlaybackUrl,
     required this.findNext,
     required this.onBack,
@@ -868,6 +944,7 @@ class _DetailPlayback extends StatefulWidget {
   final Library library;
   final Story initialStory;
   final ShowRewardedAd showRewardedAd;
+  final EpisodeApi episodeApi;
   final EpisodeUrlLoader? loadPlaybackUrl;
   final Future<Story?> Function(Story) findNext;
   final VoidCallback onBack;
@@ -911,6 +988,7 @@ class _DetailPlaybackState extends State<_DetailPlayback> {
         library: widget.library,
         story: _story,
         showRewardedAd: widget.showRewardedAd,
+        episodeApi: widget.episodeApi,
         loadPlaybackUrl: widget.loadPlaybackUrl,
         onNext: _next,
         onBack: widget.onBack,
@@ -924,6 +1002,7 @@ class _Playback extends StatelessWidget {
     required this.library,
     required this.story,
     required this.showRewardedAd,
+    required this.episodeApi,
     this.loadPlaybackUrl,
     required this.onNext,
     this.playbackActive = true,
@@ -934,6 +1013,7 @@ class _Playback extends StatelessWidget {
   final Library library;
   final Story story;
   final ShowRewardedAd showRewardedAd;
+  final EpisodeApi episodeApi;
   final EpisodeUrlLoader? loadPlaybackUrl;
   final bool playbackActive;
   final VoidCallback onNext;
@@ -944,19 +1024,26 @@ class _Playback extends StatelessWidget {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: library,
     builder: (context, _) => StoryPlayer(
+      key: onBack == null ? null : ValueKey(story.id),
       story: story,
-      episode: library.episodeFor(story.id),
+      episode: onBack == null
+          ? library.previewEpisodeFor(story.id)
+          : library.episodeFor(story.id),
       saved: library.saved.contains(story.id),
       playing: library.playing,
-      unlocked: library.unlockedFor(story.id),
       showRewardedAd: showRewardedAd,
+      episodeApi: episodeApi,
       loadPlaybackUrl: loadPlaybackUrl,
       playbackActive: playbackActive,
       onToggleSaved: () => library.toggleSaved(story),
       onNext: onNext,
       onOpenDetail: onOpenDetail ?? () {},
-      onEpisode: (episode) => library.selectEpisode(story, episode),
-      onUnlock: (episode) => library.unlockEpisode(story, episode),
+      onUnlock: (episode, count, announce) => library.unlockEpisode(
+        story,
+        episode,
+        count: count,
+        announce: announce,
+      ),
       onTogglePlayback: () => library.togglePlayback(story),
       onBack: onBack,
     ),
