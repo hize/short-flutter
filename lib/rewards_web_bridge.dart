@@ -3,7 +3,7 @@ import 'dart:math';
 
 typedef TimerWebRequest =
     Future<Object?> Function(
-      bool isRating,
+      String? ratingPage,
       String method,
       String path,
       Object? parameters,
@@ -40,7 +40,10 @@ class RewardsWebBridge {
   static const _host = 'api.dramahill.com';
   static const _path = '/html/hw/withdraw/id/withdraw_reward_dialog.html';
   static const _submitPath = 'overseas/users/money/withdraw-v8/public';
-  static const _ratingPath = '/html/hw/rate/ios_rate_id.html';
+  static const _ratingPages = {
+    '/html/hw/rate/ios_rate_id.html': 'ios_rate_id',
+    '/html/hw/rate/ios_rate_en.html': 'ios_rate_en',
+  };
   static const _walletPath = '/html/hw/withdraw/vn/withdraw_ewallet.html';
   static const _timerHosts = {
     'api.shortplaylets.com',
@@ -78,13 +81,15 @@ class RewardsWebBridge {
 
   bool get isTimerWallet => _timerRequest != null && _page.path == _walletPath;
 
+  String? get _ratingPage => _ratingPages[_page.path];
+
   bool get bridgeEnabled =>
       _timerRequest == null ||
       (_page.scheme == 'https' &&
           _page.port == 443 &&
           _page.userInfo.isEmpty &&
           _timerHosts.contains(_page.host) &&
-          (_page.path == _ratingPath || _page.path == _walletPath));
+          (_ratingPage != null || _page.path == _walletPath));
 
   bool allowsPage(String url) {
     final candidate = Uri.tryParse(url);
@@ -206,7 +211,7 @@ class RewardsWebBridge {
     final raw = message['param0'];
     final param = raw is String || raw is num ? raw.toString() : '';
     if (action == null || param.length > 2048) return;
-    final allowed = _page.path == _ratingPath
+    final allowed = _ratingPage != null
         ? const {'rateia', 'rateis', 'rateias', 'setpasteboard'}
         : const {'redpacket'};
     if (!allowed.contains(action) ||
@@ -232,12 +237,7 @@ class RewardsWebBridge {
         if (withdrawal) _withdrawing = true;
         try {
           response = jsonEncode(
-            await request(
-              _page.path == _ratingPath,
-              method,
-              path,
-              message['body'],
-            ),
+            await request(_ratingPage, method, path, message['body']),
           );
         } catch (_) {
           // Reject without exposing transport details to the page.

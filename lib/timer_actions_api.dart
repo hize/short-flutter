@@ -180,13 +180,13 @@ class TimerActionsApi {
   }
 
   Future<Object?> webRequest(
-    bool isRating,
+    String? ratingPage,
     String method,
     String path,
     Object? parameters,
   ) async {
     final route = path.startsWith('/') ? path : '/$path';
-    if (isRating) {
+    if (ratingPage != null) {
       final event = parameters is List && parameters.length == 1
           ? parameters.single
           : null;
@@ -195,14 +195,14 @@ class TimerActionsApi {
           event is Map) {
         final context = event['context'];
         final rating = context is Map ? context['start'] : null;
-        if (event['page'] == 'ios_rate_id' &&
+        if (event['page'] == ratingPage &&
             rating is int &&
             rating >= 1 &&
             rating <= 5) {
           return _client.postJson(route, [
             {
               'refer': '',
-              'page': 'ios_rate_id',
+              'page': ratingPage,
               'action': timerText(event['action']) ?? '',
               'event': '评分',
               'context': {'start': rating},

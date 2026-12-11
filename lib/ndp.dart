@@ -254,7 +254,10 @@ class NdpClient {
       'os': Platform.operatingSystem,
       'os-ver': osVersion ?? '',
       'channel': kDebugMode
-          ? const String.fromEnvironment('SHORTFLICK_API_CHANNEL', defaultValue: 'dev')
+          ? const String.fromEnvironment(
+              'SHORTFLICK_API_CHANNEL',
+              defaultValue: 'dev',
+            )
           : (Platform.isIOS ? 'apple' : 'google'),
       'language': language.code,
       'sub': region?.toLowerCase() ?? '',

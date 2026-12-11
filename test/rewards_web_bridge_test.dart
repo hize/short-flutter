@@ -49,7 +49,7 @@ void main() {
   test(
     'the wallet bridge replies to reads and forwards red-packet actions',
     () async {
-      final requests = <(bool, String, String)>[];
+      final requests = <(String?, String, String)>[];
       final actions = <String>[];
       final bridge = RewardsWebBridge(
         page: Uri.https(
@@ -80,7 +80,7 @@ void main() {
       await send({'method': 'doAction', 'action': 'rateIA', 'param0': ''});
       await send({'method': 'doAction', 'action': 'redpacket', 'param0': 804});
       await send({'method': 'close'});
-      expect(requests, [(false, 'GET', 'overseas/users/money/info-v3')]);
+      expect(requests, [(null, 'GET', 'overseas/users/money/info-v3')]);
       expect(jsonDecode(replies.single[3] as String), {
         'data': {'money': 450000},
       });
@@ -107,6 +107,29 @@ void main() {
         evaluate: (_) async {},
       );
       expect(actions, host == 'api.shortplaylets.com' ? ['rateia'] : isEmpty);
+    }
+  });
+
+  test('the English rating page can close without a rating action', () async {
+    for (final (host, path, canClose) in [
+      ('api.shortplaylets.com', '/html/hw/rate/ios_rate_en.html', true),
+      ('other.example', '/html/hw/rate/ios_rate_en.html', false),
+      ('api.shortplaylets.com', '/html/hw/rate/other.html', false),
+    ]) {
+      var closeCount = 0;
+      final bridge = RewardsWebBridge(
+        page: Uri.https(host, path),
+        submit: (_) async => throw StateError('Unexpected submit'),
+        timerRequest: (_, _, _, _) async =>
+            throw StateError('Unexpected network request'),
+        onAction: (_) => fail('Not Now should only close the dialog'),
+        onClose: () => closeCount++,
+      );
+      final close = _message(bridge, {'method': 'close'});
+      await bridge.receive(close, evaluate: (_) async {});
+      await bridge.receive(close, evaluate: (_) async {});
+      expect(bridge.bridgeEnabled, canClose);
+      expect(closeCount, canClose ? 1 : 0);
     }
   });
 

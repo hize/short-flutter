@@ -15,7 +15,10 @@ import 'package:storyframe/story.dart';
 import 'package:storyframe/timer_actions_api.dart';
 
 const _uuid = '3D9F7345-ADD7-4690-8C5B-6556ADF159EA';
-const _expectedChannel = String.fromEnvironment('SHORTFLICK_API_CHANNEL', defaultValue: 'dev');
+const _expectedChannel = String.fromEnvironment(
+  'SHORTFLICK_API_CHANNEL',
+  defaultValue: 'dev',
+);
 const _events = [
   {
     'event': 'enterFore',
@@ -70,7 +73,10 @@ void main() {
     expect(uri.queryParameters, {'keyword': keyword});
     expect(client.getCount, 1);
     expect(client.postCount, 0);
-    expect(jsonDecode(client.request.headers.values['x-mygold-trace']!)['channel'], _expectedChannel);
+    expect(
+      jsonDecode(client.request.headers.values['x-mygold-trace']!)['channel'],
+      _expectedChannel,
+    );
     expect(stories.map((story) => story.id), ['second', 'first']);
   });
 
@@ -134,6 +140,40 @@ void main() {
             : body,
       ),
       {'id': '804', 'openType': 3, 'adCompleted': '{"adunit_id":"test"}'},
+    );
+  });
+
+  test('the English rating page reports with its own page name', () async {
+    const event = {
+      'page': 'ios_rate_en',
+      'action': '真评分',
+      'context': {'start': 4},
+    };
+    final client = _ReportClient(_jsonReply({'ok': true}));
+    final api = TimerActionsApi(NdpClient(preferences));
+    await HttpOverrides.runZoned(() async {
+      await expectLater(
+        api.webRequest('ios_rate_id', 'POST', '/reports/plaintext/public', [
+          event,
+        ]),
+        throwsFormatException,
+      );
+      await api.webRequest('ios_rate_en', 'POST', '/reports/plaintext/public', [
+        event,
+      ]);
+    }, createHttpClient: (_) => client);
+    expect(client.postCount, 1);
+    expect(_decodedRoute(client).path, '/reports/plaintext/public');
+    final body = utf8.decode(client.request.body);
+    expect(
+      jsonDecode(
+        ndpEnabled
+            ? _decrypt(body, client.request.headers.values['x-vi-session']!)
+            : body,
+      ),
+      [
+        {...event, 'refer': '', 'event': '评分'},
+      ],
     );
   });
 
